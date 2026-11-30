@@ -1,6 +1,6 @@
 # Kafka OpenShift — scripts du POC
 
-Dans `install-2026-11-26/`, **quatre scripts autonomes seulement**, sans `common.sh`, sans `bootstrap/`, sans appel à d'autres scripts du dépôt.
+Dans `install-2026-11-26/`, **quatre scripts de commande**, sans `common.sh`, sans `bootstrap/` et sans appel à d'autres scripts du dépôt. **`install.sh` lit directement les fichiers YAML versionnés** dans les dossiers des composants.
 
 | Script | Usage |
 |---|---|
@@ -19,7 +19,7 @@ oc project midlleware
 bash install-2026-11-26/install.sh
 ```
 
-Le script unique applique les manifests versionnés depuis la racine du dépôt. Il suppose que les images Kafka Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3` sont déjà présentes dans le registre OpenShift, avec accès pull autorisé. Il ne fait aucun import Skopeo. `gp3` doit être disponible. Prérequis : `oc`, `openssl`, `python3`, `sed`, `base64` ; `keytool` pour produire les JKS dès la création du client.
+Le script unique localise la racine du dépôt depuis son propre chemin et applique les manifests YAML versionnés, même si la commande est lancée depuis un autre répertoire. Il suppose que les images Kafka Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3` sont déjà présentes dans le registre OpenShift, avec accès pull autorisé. Il ne fait aucun import Skopeo. `gp3` doit être disponible. Prérequis : `oc`, `openssl`, `python3`, `sed`, `base64` ; `keytool` pour produire les JKS dès la création du client.
 
 **Composants :** Kafka KRaft mono-broker/controller, PVC gp3 10 GiB, Services Kafka bootstrap/headless/externe ; Schema Registry `8081`, Kafka Connect `8083`, REST Proxy `8082`, Kafbat `8080` avec login ; Route Kafbat HTTPS `edge :443` et Route Kafka native TLS/mTLS `passthrough/SNI :443` vers `9094`. Le listener Kafka interne reste PLAINTEXT pour ce POC.
 
