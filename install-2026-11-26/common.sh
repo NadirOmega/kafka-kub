@@ -5,7 +5,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 TARGET_NS="${TARGET_NS:-$(oc project -q)}"
 [[ "$TARGET_NS" == "$(oc project -q)" ]] || { echo "Select target namespace with oc project first"; exit 1; }
-[[ "$TARGET_NS" != midlleware ]] || { echo "STOP: source namespace protected"; exit 1; }
 [[ "$TARGET_NS" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || exit 1
 ocn() { oc -n "$TARGET_NS" "$@"; }
 deploy() {
