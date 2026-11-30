@@ -31,8 +31,4 @@ done
 oc delete statefulset kafka-poc -n "$NS" --ignore-not-found --wait=true
 
 echo "CLEAN_OK: Routes, Services, Secrets, certificates and PVCs preserved"
-if [[ "$NS" == midlleware ]]; then
-  echo "Reinstall in midlleware: bash bootstrap/install-all.sh"
-else
-  echo "Reinstall: bash install-2026-11-26/install.sh"
-fi
+echo "Reinstall: bash install-2026-11-26/install.sh"
