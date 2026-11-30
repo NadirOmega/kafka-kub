@@ -96,20 +96,23 @@ if n!=1: raise SystemExit("Unexpected image line")
 pathlib.Path(dst).write_text(s)
 PY
 ocn apply -f "$OUT/tls-secret.yaml"
+# Persist the complete client mTLS identity in OpenShift so another Dev Spaces,
+# a new git clone, or a later smoke test does not need generated/ on disk.
+sed "s|$OUT/|/etc/kafka/client/|g" "$OUT/client.properties" > "$OUT/client-secret.properties"
+ocn create secret generic kafka-poc-client-tls \
+  --from-file=client.p12="$OUT/client.p12" \
+  --from-file=ca.crt="$OUT/ca.crt" \
+  --from-file=client.properties="$OUT/client-secret.properties" \
+  --from-file=client-keystore.jks="$OUT/client-keystore.jks" \
+  --from-file=truststore.jks="$OUT/truststore.jks" \
+  --from-file=client-jks.properties="$OUT/client-jks.properties" \
+  --from-file=passwords.txt="$OUT/passwords.txt" \
+  --dry-run=client -o yaml | ocn apply -f - >/dev/null
 ocn apply -f "$OUT/statefulset.yaml"
 ocn rollout status sts/kafka-poc --timeout=300s
 unset SERVER_PASS CLIENT_PASS TRUST_PASS
-echo "05 - Native Kafka smoke test (temporary Job)"
-# Reuse historical smoke script in a private temporary layout with dated certificates.
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-cp kafka-external/smoke-test.sh "$TMP/smoke-test.sh"
-mkdir "$TMP/generated"
-cp "$OUT/client.p12" "$OUT/ca.crt" "$TMP/generated/"
-sed "s|$OUT/|$TMP/generated/|g" "$OUT/client.properties" > "$TMP/generated/client.properties"
-# Historical smoke script requires digest image. Resolve the running image ID if necessary.
-# Its existing digest requirement is satisfied by the original internal installer.
-NS="$TARGET_NS" bash "$TMP/smoke-test.sh"
+echo "05 - Native Kafka smoke test from persistent client Secret"
+NS="$TARGET_NS" bash "$ROOT/kafka-external/smoke-test.sh"
 echo "06 - Kafbat HTTPS Route"
 deploy kafka-ui/public/01-route.yaml
 ocn get routes
