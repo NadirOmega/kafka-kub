@@ -8,7 +8,6 @@ for cmd in oc openssl python3 sed base64; do
 done
 NS="$(oc project -q)"
 [[ "$NS" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Invalid current namespace" >&2; exit 1; }
-RECONCILE="$(printenv RECONCILE || echo 0)"
 CERT_DAYS="$(printenv CERT_DAYS || echo 365)"
 [[ "$CERT_DAYS" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid CERT_DAYS" >&2; exit 1; }
 REG=image-registry.openshift-image-registry.svc:5000
@@ -47,7 +46,7 @@ render(){
   sed -e "s/namespace: midlleware/namespace: $NS/g" \
       -e "s/\\.midlleware\\.svc/.$NS.svc/g" \
       -e "s/EXTERNAL_HOST_PLACEHOLDER/$HOST/g" "$source_file" > "$file"
-  printf '%s\\n' "$file"
+  printf '%s\n' "$file"
 }
 ensure(){
   local resource="$1" id="$2" file
