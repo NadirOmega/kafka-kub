@@ -823,12 +823,29 @@ WORKLOAD_IMAGE="$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
 apply_podspec deployment/kafka-rest rp "$WORKLOAD_IMAGE"
 oc rollout status deployment/kafka-rest -n "$NS" --timeout=300s
 
-if ! exists secret/kafbat-ui-auth; then
+# Existing Kafbat credentials are durable. Never rotate them on reinstall.
+# --ignore-not-found distinguishes absence from forbidden/API failures.
+UI_SECRET_NAME="$(oc get secret kafbat-ui-auth -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
+if [[ "$UI_SECRET_NAME" == kafbat-ui-auth ]]; then
+  info "REUSE existing Kafbat Secret: kafbat-ui-auth (credentials unchanged)"
+else
   PASS="$(openssl rand -hex 20)"
-  oc create secret generic kafbat-ui-auth -n "$NS" \
-    --from-literal=username=admin --from-literal="password=$PASS" >/dev/null
+  if oc create secret generic kafbat-ui-auth -n "$NS" \
+      --from-literal=username=admin --from-literal="password=$PASS" >/dev/null; then
+    info "CREATED Kafbat login Secret"
+  else
+    # Race-safe: another process might have created it while installing.
+    [[ "$(oc get secret kafbat-ui-auth -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')" == kafbat-ui-auth ]] \
+      || die "Unable to create or read Kafbat Secret"
+    info "REUSE Kafbat Secret created concurrently"
+  fi
   unset PASS
 fi
+# Check the expected keys, without printing their credentials.
+for KEY in username password; do
+  KEY_PRESENT="$(oc get secret kafbat-ui-auth -n "$NS" -o "go-template={{if index .data \"$KEY\"}}yes{{end}}")"
+  [[ "$KEY_PRESENT" == yes ]] || die "Existing Secret kafbat-ui-auth lacks key '$KEY'; restore its original values before installation."
+done
 ensure svc/kafka-ui uisvc
 WORKLOAD_IMAGE="$(image_for kafbat-ui a0aaba3 deployment/kafka-ui)"
 apply_podspec deployment/kafka-ui ui "$WORKLOAD_IMAGE"
