@@ -99,13 +99,14 @@ ocn apply -f "$OUT/tls-secret.yaml"
 # Persist the complete client mTLS identity in OpenShift so another Dev Spaces,
 # a new git clone, or a later smoke test does not need generated/ on disk.
 sed "s|$OUT/|/etc/kafka/client/|g" "$OUT/client.properties" > "$OUT/client-secret.properties"
+sed "s|$OUT/|/etc/kafka/client/|g" "$OUT/client-jks.properties" > "$OUT/client-secret-jks.properties"
 ocn create secret generic kafka-poc-client-tls \
   --from-file=client.p12="$OUT/client.p12" \
   --from-file=ca.crt="$OUT/ca.crt" \
   --from-file=client.properties="$OUT/client-secret.properties" \
   --from-file=client-keystore.jks="$OUT/client-keystore.jks" \
   --from-file=truststore.jks="$OUT/truststore.jks" \
-  --from-file=client-jks.properties="$OUT/client-jks.properties" \
+  --from-file=client-jks.properties="$OUT/client-secret-jks.properties" \
   --from-file=passwords.txt="$OUT/passwords.txt" \
   --dry-run=client -o yaml | ocn apply -f - >/dev/null
 ocn apply -f "$OUT/statefulset.yaml"
