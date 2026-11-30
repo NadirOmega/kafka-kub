@@ -12,6 +12,19 @@ bash install-2026-11-26/install.sh
 
 Le script installe dans **le namespace actif retourné par `oc project -q`**, y compris `midlleware`. Il peut aussi être utilisé dans un nouveau namespace si le ServiceAccount a le droit de récupérer les images déjà présentes dans le registre OpenShift, notamment dans le namespace source `midlleware`.
 
+## Correction Kafka Connect (port 8083)
+
+La configuration intégrée de Kafka Connect a été revue : `CONNECT_LISTENERS=http://0.0.0.0:8083`, `startupProbe` TCP retardée de 30 secondes, `readinessProbe` HTTP `GET /connectors`. Le script unique **réconcilie Kafka Connect à chaque installation**, même si le Deployment existe, pour appliquer ce correctif. Les autres Deployments et le StatefulSet existants restent conservés par défaut.
+
+Une erreur temporaire de connexion refusée sur la startup probe peut être normale tant que l'API REST ne s'est pas ouverte. Si l'erreur persiste après le délai de démarrage, le script affiche les logs Kafka Connect et échoue au lieu de déclarer l'installation réussie. Vérifier les logs :
+
+```bash
+oc logs -n midlleware deployment/kafka-connect --tail=100
+oc get pods -n midlleware -l app=kafka-connect -o wide
+```
+
+Le message historique `STOP: source namespace protected` a été retiré de `common.sh`. Les anciens `install-all.sh` / `install-external.sh` du dossier daté ne contiennent plus de logique de déploiement et redirigent vers l'unique `install.sh`. **Ne pas utiliser les anciens scripts `bootstrap/`.**
+
 ## Ce qu'il installe
 
 - **Kafka KRaft** : 1 StatefulSet/1 Pod broker + controller, PVC gp3 10 GiB, Services bootstrap `9092` et headless ;
