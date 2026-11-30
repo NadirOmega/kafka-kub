@@ -31,6 +31,16 @@ Si un Service ou une Route Kafka externe existe mais que le Secret TLS n'existe 
 
 **Important :** ce wrapper préserve une configuration déjà existante. Il ne corrige pas automatiquement une configuration divergente d'un Deployment ; les changements des manifests nécessitent un déploiement contrôlé.
 
+## Nettoyage des workloads, sans toucher Routes et certificats
+
+```bash
+oc project NOM_DU_NAMESPACE_CIBLE
+bash install-2026-11-26/clean.sh
+bash install-2026-11-26/install.sh
+```
+
+Le script `clean.sh` supprime uniquement le StatefulSet Kafka et les quatre Deployments. Il **conserve** le PVC, le Cluster ID, les Secrets TLS/Kafbat, les Services et les deux Routes (donc leurs hostnames). Il demande une confirmation et refuse si la politique de rétention risquerait de supprimer les PVC.
+
 ## Vérifications
 
 ```bash
@@ -47,6 +57,7 @@ Les résultats attendus sont `edge` pour Kafbat et `passthrough` pour Kafka nati
 - `install-external.sh` : génération TLS initiale et exposition Kafka ; exécuté automatiquement par le nouveau `install.sh` lors du premier déploiement.
 - `common.sh` : adaptation locale des manifests au namespace cible, contrôle de contexte, utilitaires.
 - `install.sh` : **nouvelle commande unique**, création ou réutilisation de tous les composants.
+- `clean.sh` : retrait des workloads, avec conservation du TLS, du PVC et des Routes.
 
 ## Prérequis et limites
 
