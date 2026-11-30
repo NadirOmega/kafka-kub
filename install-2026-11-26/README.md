@@ -31,6 +31,27 @@ Si un Service ou une Route Kafka externe existe mais que le Secret TLS n'existe 
 
 **Important :** ce wrapper préserve une configuration déjà existante. Il ne corrige pas automatiquement une configuration divergente d'un Deployment ; les changements des manifests nécessitent un déploiement contrôlé.
 
+## Secrets TLS persistants : aucun lien avec le dépôt local
+
+Deux Secrets sont conservés dans le namespace OpenShift :
+
+- `kafka-poc-external-tls` : certificat serveur PKCS12, CA publique, mot de passe serveur.
+- `kafka-poc-client-tls` : certificat client PKCS12, CA publique, configuration `client.properties` avec chemins internes au Pod, et, pour l'installateur du 26/11, keystore/truststore JKS et mots de passe clients.
+
+À la première installation, `install-external.sh` crée **les deux Secrets**. Les prochaines installations réutilisent les Secrets sans rotation et le test `kafka-external/smoke-test.sh` monte directement le Secret client dans le Job, **sans accéder à `generated/`**.
+
+Si le POC a été installé **avant cette correction**, migrer les fichiers client existants une seule fois :
+
+```bash
+oc project NOM_DU_NAMESPACE_CIBLE
+CERT_DIR=/chemin/vers/generated/namespace/date_heure bash install-2026-11-26/persist-client-tls.sh
+NS="$(oc project -q)" bash kafka-external/smoke-test.sh
+```
+
+Le script de migration refuse de remplacer un Secret client déjà présent et ne génère aucun nouveau certificat. Le Secret serveur seul ne permet **pas** de reconstruire la clé privée du client : conserver une sauvegarde initiale jusqu'à validation de la migration.
+
+**Sécurité et résilience :** les Secrets Kubernetes ne sont pas un coffre PKI ni une sauvegarde indépendante du cluster. Leur contenu est accessible aux comptes autorisés à lire les Secrets du namespace. Protéger ces droits, activer le chiffrement des Secrets au repos selon la politique du cluster et conserver une sauvegarde sécurisée hors cluster pour la reprise après perte du namespace. L'expiration des certificats et leur rotation restent à gérer.
+
 ## Nettoyage des workloads, sans toucher Routes et certificats
 
 ```bash
