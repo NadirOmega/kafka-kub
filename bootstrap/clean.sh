@@ -36,6 +36,8 @@ for name in kafka-ui kafka-rest kafka-connect schema-registry; do
 done
 
 if exists sts/kafka-poc; then
+  retention="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy.whenDeleted}')"
+  [[ "$retention" != Delete ]] || die "StatefulSet has PVC retention=Delete: refusing cleanup to protect Kafka data"
   oc delete statefulset kafka-poc -n "$NS" --wait=true
   # This is intentional: StatefulSet PVCs are retained by default. Never call oc delete pvc.
 else
