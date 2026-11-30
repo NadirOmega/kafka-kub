@@ -9,7 +9,7 @@
 | `bash install-2026-11-26/force-clean.sh` | **Efface définitivement** le POC : workloads, Services, Routes, Secrets, certificats, Cluster ID et PVC Kafka |
 | `bash install-2026-11-26/export-jks.sh` | Exporte les JKS clients et la configuration du bootstrap Kafka externe :443 |
 
-Tous les scripts sont autonomes, sans dépendance entre eux.
+Les scripts sont indépendants les uns des autres. `install.sh` dépend volontairement des manifests YAML versionnés qui sont désormais la source unique de configuration.
 
 ### Installation
 
