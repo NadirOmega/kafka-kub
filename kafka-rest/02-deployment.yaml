@@ -34,18 +34,16 @@ spec:
             - name: KAFKA_REST_SCHEMA_REGISTRY_URL
               value: http://schema-registry:8081
           startupProbe:
-            httpGet:
-              path: /v3/clusters
+            tcpSocket:
               port: http
             periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 30
+            timeoutSeconds: 3
+            failureThreshold: 60
           readinessProbe:
-            httpGet:
-              path: /v3/clusters
+            tcpSocket:
               port: http
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 250m
