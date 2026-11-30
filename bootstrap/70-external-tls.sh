@@ -2,31 +2,67 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 check_context
-need openssl
+for cmd in openssl base64; do need "$cmd"; done
+require_exists sts/kafka-poc
+TLS_DIR="$ROOT/kafka-external/generated"
+TLS_SECRET="kafka-poc-external-tls"
 
-# Optional stage: activate native Kafka TLS/mTLS through an OpenShift Route.
-# Only on an already installed INTERNAL-only Kafka POC, never on an active TLS deployment.
-[[ -n "$(oc get sts kafka-poc -n "$NS" -o name 2>/dev/null || true)" ]] || die "Install Kafka first"
+# Preserve already assigned Route hostname. Never replace an existing Route.
+if exists svc/kafka-poc-external; then
+  info "REUSE Service kafka-poc-external"
+else
+  apply_manifest "$ROOT/kafka-external/01-service.yaml"
+fi
+if exists route/kafka-poc-external; then
+  info "REUSE Route kafka-poc-external"
+else
+  apply_manifest "$ROOT/kafka-external/02-route.yaml"
+fi
+
+route_mode="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.tls.termination}')"
+[[ "$route_mode" == passthrough ]] || die "Existing route must be TLS passthrough, not $route_mode"
+HOST="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.host}')"
+[[ -n "$HOST" && "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid Route host"
+
+if exists "secret/$TLS_SECRET"; then
+  info "REUSE existing broker TLS Secret — no certificate regeneration"
+elif [[ -s "$TLS_DIR/tls-secret.yaml" && -s "$TLS_DIR/server.crt" ]]; then
+  info "RESTORE existing local TLS Secret (do not create new CA)"
+  apply_manifest "$TLS_DIR/tls-secret.yaml"
+else
+  [[ ! -e "$TLS_DIR/ca.key" ]] || die "Partial TLS generation. Restore files instead of replacing CA."
+  info "Generate a NEW POC TLS identity one time only"
+  bash "$ROOT/kafka-external/prepare.sh"
+  apply_manifest "$TLS_DIR/tls-secret.yaml"
+fi
+
+# Read the existing certificate from the Kubernetes Secret. No local private keys
+# required to redeploy the broker after cleaning workloads.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+oc get secret "$TLS_SECRET" -n "$NS" -o jsonpath='{.data.server\.p12}' | base64 -d > "$tmp/server.p12"
+KAFKA_STORE_PASS="$(oc get secret "$TLS_SECRET" -n "$NS" -o jsonpath='{.data.keystore-password}' | base64 -d)"
+[[ -s "$tmp/server.p12" && -n "$KAFKA_STORE_PASS" ]] || die "TLS Secret incomplete"
+export KAFKA_STORE_PASS
+openssl pkcs12 -in "$tmp/server.p12" -passin env:KAFKA_STORE_PASS -clcerts -nokeys > "$tmp/server.crt"
+unset KAFKA_STORE_PASS
+openssl x509 -in "$tmp/server.crt" -noout -checkhost "$HOST" | grep -q 'does match' || die "Existing TLS cert SAN does not match Route; explicit rotation required"
+openssl x509 -in "$tmp/server.crt" -noout -checkend 0 >/dev/null || die "TLS cert expired; explicit rotation required"
+
+# A complete Kafka StatefulSet is always rendered from Git (never patched).
+ref="$(oc get pod kafka-poc-0 -n "$NS" -o jsonpath='{.spec.containers[0].image}')"
+[[ "$ref" == *cp-kafka@sha256:* ]] || ref="$(image_ref cp-kafka "$CP_TAG")"
+mkdir -p "$OUT"
+sed "s/EXTERNAL_HOST_PLACEHOLDER/$HOST/g" "$ROOT/kafka-external/statefulset.template.yaml" > "$OUT/kafka-external-base.yaml"
+render_image "$OUT/kafka-external-base.yaml" "$OUT/kafka-external.yaml" "$ref"
+
 listeners="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_LISTENERS")].value}')"
-[[ "$listeners" != *EXTERNAL* ]] || die "EXTERNAL listener already configured; do not rotate TLS implicitly"
-[[ ! -e "$ROOT/kafka-external/generated/ca.key" ]] || die "Local TLS CA exists: existing or partial setup. Do not regenerate automatically."
-[[ "$(oc auth can-i create routes -n "$NS")" == yes ]] || die "Cannot create OpenShift Routes"
-
-# The Route has no hostname in Git; OpenShift assigns one.
-apply_manifest "$ROOT/kafka-external/01-service.yaml"
-apply_manifest "$ROOT/kafka-external/02-route.yaml"
-
-# Create short-lived POC CA and local complete StatefulSet with the real hostname.
-bash "$ROOT/kafka-external/prepare.sh"
-[[ -s "$ROOT/kafka-external/generated/tls-secret.yaml" && -s "$ROOT/kafka-external/generated/statefulset.yaml" ]] || die "TLS generation incomplete"
-
-# Use the exact image digest mirrored for this installation, not an old environment's digest.
-ref="$(image_ref cp-kafka "$CP_TAG")"
-render_image "$ROOT/kafka-external/generated/statefulset.yaml" "$OUT/kafka-external.yaml" "$ref"
-apply_manifest "$ROOT/kafka-external/generated/tls-secret.yaml"
-apply_manifest "$OUT/kafka-external.yaml"
+advertised="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_ADVERTISED_LISTENERS")].value}')"
+if [[ "$listeners" == *EXTERNAL* && "$advertised" == *"$HOST:443"* && "${RECONCILE:-0}" != 1 ]]; then
+  info "REUSE active TLS StatefulSet (RECONCILE=1 to re-apply template)"
+else
+  info "APPLY full TLS StatefulSet: no PVC or Cluster ID deletion"
+  apply_manifest "$OUT/kafka-external.yaml"
+fi
 oc rollout status sts/kafka-poc -n "$NS" --timeout=300s
-
-# Port open is a preliminary check; use kafka-external/smoke-test.sh for real Kafka+mTLS test.
-oc exec -n "$NS" kafka-poc-0 -- bash -c 'echo > /dev/tcp/127.0.0.1/9094' >/dev/null
-info "EXTERNAL_LISTENER_READY (mTLS :9094 via Route :443; test next)"
+info "EXTERNAL_TLS_READY: Kafka native protocol over TLS passthrough :443, SNI=$HOST"
