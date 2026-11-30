@@ -25,6 +25,8 @@ oc get pods -n midlleware -l app=kafka-connect -o wide
 
 Le message historique `STOP: source namespace protected` a été retiré de `common.sh`. Les anciens `install-all.sh` / `install-external.sh` du dossier daté ne contiennent plus de logique de déploiement et redirigent vers l'unique `install.sh`. **Ne pas utiliser les anciens scripts `bootstrap/`.**
 
+**Réinstallation Kafbat :** si `secret/kafbat-ui-auth` existe déjà, `install.sh` le réutilise et vérifie simplement la présence de ses clés `username` et `password`. Il ne tente pas de le recréer et ne change jamais le mot de passe existant. L'absence réelle du Secret déclenche uniquement sa création initiale.
+
 ## Ce qu'il installe
 
 - **Kafka KRaft** : 1 StatefulSet/1 Pod broker + controller, PVC gp3 10 GiB, Services bootstrap `9092` et headless ;
@@ -80,7 +82,7 @@ bash install-2026-11-26/clean.sh
 bash install-2026-11-26/install.sh
 ```
 
-`clean.sh` efface uniquement le StatefulSet Kafka et les quatre Deployments. Il **ne supprime pas** Routes, Services, PVC, Secrets, certificats, mots de passe et images. Pendant le clean, les Routes sont conservées mais leurs backends sont indisponibles.
+`clean.sh` supprime le StatefulSet Kafka, les quatre Deployments **et les sept Services applicatifs** (`kafka-poc-headless`, `kafka-poc-bootstrap`, `kafka-poc-external`, `schema-registry`, `kafka-connect`, `kafka-rest`, `kafka-ui`). Il **conserve** les Routes (et leurs hostnames), PVC/données, Secrets (notamment `kafbat-ui-auth`), certificats et images. Pendant le nettoyage, les Routes restent présentes mais sont sans backend jusqu'à la réinstallation.
 
 ## Prérequis / limites
 
