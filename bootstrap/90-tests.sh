@@ -44,8 +44,13 @@ wait_http() {
 wait_http http://127.0.0.1:18081/subjects
 wait_http http://127.0.0.1:18083/connectors
 wait_http http://127.0.0.1:18082/v3/clusters
-wait_http http://127.0.0.1:18080/actuator/health
-info 'KAFBAT_UI_HEALTH_OK (login must be verified separately before public Route)'
+# LOGIN_FORM can protect health endpoints. Do not treat HTTP 401/302 as Pod failure.
+# Container readiness is already checked by the Deployment rollout.
+code="$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:18080/actuator/health || true)"
+case "$code" in
+  200|302|303|307|308|401|403) info "KAFBAT_ENDPOINT_RESPONDS: HTTP $code" ;;
+  *) die "Kafbat internal endpoint not responding (HTTP $code)" ;;
+esac
 
 # Schema registration (REST API) with one new test subject.
 info "Schema Registry API"
