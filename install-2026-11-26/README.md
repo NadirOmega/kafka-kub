@@ -63,7 +63,9 @@ Le script lit le Secret `kafka-poc-client-tls` et la Route `kafka-poc-external`,
 - `truststore.jks` : CA de confiance ;
 - `export-config.properties` et `client-jks.properties` : `bootstrap.servers=<hostname-de-la-Route>:443`, `security.protocol=SSL`, chemins des JKS et mots de passe ;
 - `connection-info.txt` : hostname, port, protocole ;
-- `passwords.txt` et `ca.crt`.
+- `passwords.txt`, `ca.crt`, `client.crt` (certificat client PEM) et `client.key` (clé privée client PEM non chiffrée).
+
+Les fichiers PEM sont extraits de **la même identité client** que les JKS (depuis `client.p12` ou par conversion du JKS existant), sans régénérer de certificats. Le script vérifie que `client.key` correspond à `client.crt` et que `client.crt` est signé par `ca.crt`. **Attention : `client.key` est non chiffrée et doit rester privée.**
 
 Les chemins JKS relatifs doivent être adaptés sur le poste Windows/MuleSoft. Ne pas utiliser l'URL de Kafbat pour Kafka natif.
 
