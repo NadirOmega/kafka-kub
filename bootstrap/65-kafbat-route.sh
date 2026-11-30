@@ -2,12 +2,17 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 check_context
-
-# Opt-in HTTPS UI Route: do not expose a Kafbat Pod without LOGIN_FORM.
+require_exists deployment/kafka-ui
+require_exists secret/kafbat-ui-auth
 auth="$(oc get deployment kafka-ui -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="AUTH_TYPE")].value}')"
-[[ "$auth" == LOGIN_FORM ]] || die "Refusing public Route: Kafbat AUTH_TYPE is not LOGIN_FORM"
-oc get secret kafbat-ui-auth -n "$NS" >/dev/null || die "Missing kafbat-ui-auth Secret"
+[[ "$auth" == LOGIN_FORM ]] || die "Kafbat login is not enabled. Refusing public Route."
 wait_deployment kafka-ui
-apply_manifest "$ROOT/kafka-ui/public/01-route.yaml"
+if exists route/kafka-ui; then
+  info "REUSE existing UI Route hostname"
+else
+  apply_manifest "$ROOT/kafka-ui/public/01-route.yaml"
+fi
+termination="$(oc get route kafka-ui -n "$NS" -o jsonpath='{.spec.tls.termination}')"
+[[ "$termination" == edge ]] || die "Kafbat Route unexpectedly not TLS Edge"
 oc get route kafka-ui -n "$NS" -o jsonpath='https://{.spec.host}{"\n"}'
-info "UI Route created. Confirm login rejects anonymous access. Verify external reachability separately."
+info "KAFBAT_ROUTE_READY (verify browser login and external reachability)"
