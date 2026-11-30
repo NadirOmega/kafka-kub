@@ -5,7 +5,6 @@ set -euo pipefail
 command -v oc >/dev/null || { echo "oc not found" >&2; exit 1; }
 NS="$(oc project -q)"
 [[ -n "$NS" ]] || { echo "No OpenShift project selected" >&2; exit 1; }
-[[ "$NS" != midlleware ]] || { echo "Protected source namespace midlleware: cleanup refused" >&2; exit 1; }
 
 echo "Namespace: $NS"
 echo "DELETE: StatefulSet kafka-poc, Deployments kafka-ui/kafka-rest/kafka-connect/schema-registry"
@@ -32,4 +31,8 @@ done
 oc delete statefulset kafka-poc -n "$NS" --ignore-not-found --wait=true
 
 echo "CLEAN_OK: Routes, Services, Secrets, certificates and PVCs preserved"
-echo "Reinstall: bash install-2026-11-26/install.sh"
+if [[ "$NS" == midlleware ]]; then
+  echo "Reinstall in midlleware: bash bootstrap/install-all.sh"
+else
+  echo "Reinstall: bash install-2026-11-26/install.sh"
+fi
