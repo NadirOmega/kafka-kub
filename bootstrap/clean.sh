@@ -27,6 +27,12 @@ if [[ "${CONFIRM_CLEAN:-}" != YES ]]; then
   [[ "$confirm" == CLEAN ]] || die "Cancelled"
 fi
 
+# Validate PVC retention before deleting ANY workload, avoiding partial cleanup.
+if exists sts/kafka-poc; then
+  retention="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy.whenDeleted}')"
+  [[ "$retention" != Delete ]] || die "StatefulSet has PVC retention=Delete: refuse cleanup to protect Kafka data"
+fi
+
 for name in kafka-ui kafka-rest kafka-connect schema-registry; do
   if exists "deployment/$name"; then
     oc delete deployment "$name" -n "$NS" --wait=true
@@ -36,8 +42,6 @@ for name in kafka-ui kafka-rest kafka-connect schema-registry; do
 done
 
 if exists sts/kafka-poc; then
-  retention="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy.whenDeleted}')"
-  [[ "$retention" != Delete ]] || die "StatefulSet has PVC retention=Delete: refusing cleanup to protect Kafka data"
   oc delete statefulset kafka-poc -n "$NS" --wait=true
   # This is intentional: StatefulSet PVCs are retained by default. Never call oc delete pvc.
 else
