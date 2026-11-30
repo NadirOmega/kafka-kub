@@ -798,13 +798,16 @@ else
 fi
 oc rollout status sts/kafka-poc -n "$NS" --timeout=300s
 ensure svc/schema-registry srsvc
-apply_podspec deployment/schema-registry sr "$(image_for cp-schema-registry 8.4.0-1-ubi9 deployment/schema-registry)"
+WORKLOAD_IMAGE="$(image_for cp-schema-registry 8.4.0-1-ubi9 deployment/schema-registry)"
+apply_podspec deployment/schema-registry sr "$WORKLOAD_IMAGE"
 oc rollout status deployment/schema-registry -n "$NS" --timeout=300s
 ensure svc/kafka-connect kcsvc
-apply_podspec deployment/kafka-connect kc "$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"
+WORKLOAD_IMAGE="$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"
+apply_podspec deployment/kafka-connect kc "$WORKLOAD_IMAGE"
 oc rollout status deployment/kafka-connect -n "$NS" --timeout=300s
 ensure svc/kafka-rest rpsvc
-apply_podspec deployment/kafka-rest rp "$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
+WORKLOAD_IMAGE="$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
+apply_podspec deployment/kafka-rest rp "$WORKLOAD_IMAGE"
 oc rollout status deployment/kafka-rest -n "$NS" --timeout=300s
 
 if ! exists secret/kafbat-ui-auth; then
@@ -814,7 +817,8 @@ if ! exists secret/kafbat-ui-auth; then
   unset PASS
 fi
 ensure svc/kafka-ui uisvc
-apply_podspec deployment/kafka-ui ui "$(image_for kafbat-ui a0aaba3 deployment/kafka-ui)"
+WORKLOAD_IMAGE="$(image_for kafbat-ui a0aaba3 deployment/kafka-ui)"
+apply_podspec deployment/kafka-ui ui "$WORKLOAD_IMAGE"
 oc rollout status deployment/kafka-ui -n "$NS" --timeout=300s
 AUTH="$(oc get deployment kafka-ui -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="AUTH_TYPE")].value}')"
 [[ "$AUTH" == LOGIN_FORM ]] || die "Kafbat login missing, refusing Route"
