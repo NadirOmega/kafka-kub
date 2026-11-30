@@ -1,39 +1,34 @@
-# Kafka OpenShift — Confluent POC natif Kubernetes, sans Operator
+# Kafka OpenShift — POC Confluent KRaft
 
-[Handoff d'architecture](HANDOFF.md) · [Scripts d'installation et de nettoyage](bootstrap/README.md) · [Kafka externe TLS passthrough](kafka-external/README.md)
+## Une seule commande pour installer ou réinstaller la stack
 
-Namespace **`midlleware`**, 1 StatefulSet Kafka KRaft (1 broker/controller + PVC gp3), Schema Registry, Kafka Connect, Kafka REST Proxy, Kafbat UI, **2 Routes** (UI HTTPS edge, Kafka natif TLS passthrough avec mTLS sur 443).
-
-## Installation/réinstallation simple
+**Script unique recommandé : [install-2026-11-26/install.sh](install-2026-11-26/install.sh)** — autonome, avec tous les manifests incorporés. Il **ne dépend ni de `bootstrap/`, ni de `common.sh`, ni d'autres fichiers YAML**.
 
 ```bash
 git pull --ff-only
 oc project midlleware
-bash bootstrap/install-all.sh
-bash bootstrap/90-tests.sh
+bash install-2026-11-26/install.sh
 ```
 
-`install-all.sh` crée les composants absents et **réutilise ceux qui existent déjà** sans rollout par défaut, y compris les Secrets, le Cluster ID, le PVC et les Routes. Pour appliquer explicitement une nouvelle configuration de Deployment : `RECONCILE=1 bash bootstrap/install-all.sh`.
+Le script installe Kafka, Schema Registry, Kafka Connect, REST Proxy, Kafbat avec login et **les deux Routes** : Kafbat HTTPS `edge` et Kafka natif TLS/mTLS `passthrough` sur 443. Il réutilise les PVC, Secrets, certificats et Routes existants.
 
-Le test externe optionnel est `TEST_EXTERNAL=1 bash bootstrap/90-tests.sh` lorsque les fichiers clients mTLS locaux existent.
-
-## Nettoyage des workloads, sans supprimer les données
+Pour nettoyer uniquement les workloads puis réinstaller :
 
 ```bash
-bash bootstrap/clean.sh
-bash bootstrap/install-all.sh
+bash install-2026-11-26/clean.sh
+bash install-2026-11-26/install.sh
 ```
 
-Le nettoyage supprime les 4 Deployments et le StatefulSet Kafka ; conserve les **Routes, Services, Secrets, certificats, images, PVC et messages Kafka**. S'il est interdit de conserver le PVC en supprimant le StatefulSet, il refuse l'opération. Il demande une confirmation interactive.
+Le nettoyage conserve les données Kafka, tous les Secrets TLS/KRaft, Services et Routes. Il demande confirmation. **Ne pas supprimer manuellement le PVC ni le Cluster ID.**
 
-**Ne jamais appliquer `poc/02-cluster-id-secret.yaml` sur un nouveau volume et ne jamais régénérer le cluster ID d'un PVC existant.**
+Les certificats sont générés une seule fois à la première installation puis conservés dans les Secrets OpenShift ; ils expirent toujours à leur date de validité et nécessitent une rotation contrôlée.
 
-## TLS
+**Prérequis :** images déjà présentes dans le registre OpenShift, StorageClass `gp3`, outils `oc`, `python3`, `openssl`, `sed`, `base64` et droits dans le namespace. Il ne fait pas d'import Skopeo. Pour plus de détails, lire la [documentation du script unique](install-2026-11-26/README.md).
 
-La Route Kafka est configurée en `passthrough` (SNI), **sans REST Proxy** : le protocole Kafka natif circule dans TLS vers `kafka-poc-external:9094`. La configuration externe utilise mTLS. Les certificats de test sont générés une seule fois, conservés dans le Secret et réutilisés tant que leur SAN correspond au hostname et qu'ils sont **encore valides**. Certificats POC historiques : durée initiale de 30 jours, **aucune rotation automatique**.
+## Documentation historique
 
-Les tests du protocole Kafka via le port 443 ont réussi depuis OpenShift ; la connectivité d'un PC externe dépend encore du réseau/proxy.
+- [HANDOFF.md](HANDOFF.md) — architecture, tests et incidents du POC
+- [kafka-external/README.md](kafka-external/README.md) — explication TLS passthrough/SNI
+- [bootstrap/README.md](bootstrap/README.md) — scripts fonctionnels **historiques**, non nécessaires à l'installation unique
 
-## Limites
-
-Ce POC n'est ni HA ni homologué production. Le listener interne reste `PLAINTEXT`, la CA POC est auto-signée et le login Kafbat est local. La reconstruction avec cette nouvelle version des scripts nécessite une validation dans l'environnement OpenShift cible.
+**Limites :** POC Kafka KRaft mono-broker/controller, listener interne PLAINTEXT, pas de HA ni de PKI de production. Le nouveau script unique n'a pas encore été testé de bout en bout sur un cluster vierge.
