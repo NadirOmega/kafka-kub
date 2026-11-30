@@ -868,21 +868,44 @@ HOST="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.host}')"
 # Their presence alone does not mean a prior TLS identity was issued.
 SERVER_TLS_SECRET="$(oc get secret kafka-poc-external-tls -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
 if [[ -z "$SERVER_TLS_SECRET" ]]; then
-  # Never issue a new CA if ANY old TLS identity may still exist.
+  # An interrupted install can have CA + client Secrets but no broker Secret.
+  # Recover the missing server certificate using the SAME CA, keeping clients valid.
   CLIENT_TLS_SECRET="$(oc get secret kafka-poc-client-tls -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
   SIGNING_CA_SECRET="$(oc get secret kafka-poc-ca-signing -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
   CURRENT_LISTENERS="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_LISTENERS")].value}')"
-  if [[ -n "$CLIENT_TLS_SECRET" || -n "$SIGNING_CA_SECRET" || "$CURRENT_LISTENERS" == *EXTERNAL* ]]; then
-    die "Broker TLS Secret missing, but old client/CA credentials or EXTERNAL listener exist. Restore kafka-poc-external-tls (do NOT generate a different CA)."
+  REUSE_CA=0
+  if [[ -n "$SIGNING_CA_SECRET" ]]; then
+    info "RECOVER: use original signing CA from secret/kafka-poc-ca-signing"
+    oc get secret kafka-poc-ca-signing -n "$NS" -o 'jsonpath={.data.ca\.crt}' | base64 -d > "$TMP/ca.crt"
+    oc get secret kafka-poc-ca-signing -n "$NS" -o 'jsonpath={.data.ca\.key}' | base64 -d > "$TMP/ca.key"
+    [[ -s "$TMP/ca.crt" && -s "$TMP/ca.key" ]] || die "Signing CA Secret incomplete. Restore its original data."
+    # Verify the key genuinely belongs to this CA without displaying either.
+    openssl x509 -in "$TMP/ca.crt" -noout -checkend 0 >/dev/null || die "Signing CA certificate expired."
+    openssl x509 -in "$TMP/ca.crt" -pubkey -noout | openssl pkey -pubin -outform DER > "$TMP/ca-cert-pub.der"
+    openssl pkey -in "$TMP/ca.key" -pubout -outform DER > "$TMP/ca-key-pub.der"
+    cmp -s "$TMP/ca-cert-pub.der" "$TMP/ca-key-pub.der" || die "Signing CA certificate and private key do not match."
+    if [[ -n "$CLIENT_TLS_SECRET" ]]; then
+      oc get secret kafka-poc-client-tls -n "$NS" -o 'jsonpath={.data.ca\.crt}' | base64 -d > "$TMP/client-ca.crt"
+      [[ -s "$TMP/client-ca.crt" ]] || die "Existing client Secret lacks its CA; cannot safely recover TLS."
+      openssl x509 -in "$TMP/client-ca.crt" -outform DER > "$TMP/client-ca.der"
+      openssl x509 -in "$TMP/ca.crt" -outform DER > "$TMP/ca.der"
+      cmp -s "$TMP/client-ca.der" "$TMP/ca.der" || die "Client and signing CA differ; refusing to invalidate existing client certs."
+      info "REUSE existing client identity and credentials"
+    fi
+    REUSE_CA=1
+  elif [[ -n "$CLIENT_TLS_SECRET" || "$CURRENT_LISTENERS" == *EXTERNAL* ]]; then
+    die "Cannot reconstruct TLS: client credentials or EXTERNAL listener exist, but signing CA private key is absent. Restore kafka-poc-external-tls or the original signing CA; do not silently rotate client certs."
+  else
+    info "Generate a new TLS CA (first install only)"
+    openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days "$CERT_DAYS" \
+      -subj '/CN=Kafka POC local CA' -addext 'basicConstraints=critical,CA:TRUE' \
+      -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+      -keyout "$TMP/ca.key" -out "$TMP/ca.crt" >/dev/null 2>&1
   fi
   if [[ "$ROUTE_PREEXISTED" == 1 ]]; then
-    info "REUSE pre-existing passthrough Route $HOST (no TLS identity exists yet)"
+    info "REUSE existing Kafka passthrough Route $HOST"
   fi
-  info "Generate first TLS CA/server/client identity ONCE; persist in OpenShift Secrets"
-  openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days "$CERT_DAYS" \
-    -subj '/CN=Kafka POC local CA' -addext 'basicConstraints=critical,CA:TRUE' \
-    -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-    -keyout "$TMP/ca.key" -out "$TMP/ca.crt" >/dev/null 2>&1
+  info "Issue server TLS certificate for existing Route using preserved CA"
   openssl req -new -newkey rsa:3072 -sha256 -nodes -subj '/CN=kafka-poc-server' \
     -keyout "$TMP/server.key" -out "$TMP/server.csr" >/dev/null 2>&1
   printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$HOST" > "$TMP/server.ext"
