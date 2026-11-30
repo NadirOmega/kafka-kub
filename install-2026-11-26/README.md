@@ -38,6 +38,12 @@ Le message historique `STOP: source namespace protected` a été retiré de `com
 
 Les probes `startupProbe` et `readinessProbe` des manifests sont TCP, avec un seuil tolérant. Un test applicatif complet reste nécessaire après installation.
 
+### Reprise après installation interrompue (Route Kafka déjà créée)
+
+Si `route/kafka-poc-external` existe mais que `secret/kafka-poc-external-tls` n'existe pas encore, le script réutilise la Route et son hostname, puis génère le TLS initial **uniquement si** aucun ancien Secret client, aucune clé CA de signature et aucun listener Kafka `EXTERNAL` ne signalent une identité TLS antérieure. Ainsi, `clean.sh` (qui préserve les Routes) ne bloque plus la première génération des certificats.
+
+S'il reste des éléments d'une ancienne identité TLS, le script arrête l'installation plutôt que de créer un certificat incompatible. Il faut alors restaurer le Secret serveur original, ou réaliser une rotation explicite contrôlée.
+
 ## Réinstallation et TLS
 
 - Les Routes, les Services et les Secrets existants sont **réutilisés**, sans recréer les hostnames.
