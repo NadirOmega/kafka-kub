@@ -64,13 +64,15 @@ Le script `export-jks.sh` est **autonome** et nécessite seulement `oc`, `base64
 
 - `client-keystore.jks` : certificat et clé privée client mTLS (keystore) ;
 - `truststore.jks` : certificat CA de confiance ;
-- `client-jks.properties` : configuration Kafka Java avec chemins physiques et mots de passe ;
+- `export-config.properties` : **configuration complète du client Kafka externe**, comprenant `bootstrap.servers=<hostname Route Kafka>:443`, SSL/mTLS, les deux JKS et les mots de passe ;
+- `connection-info.txt` : adresse de connexion externe, protocole, noms des JKS et prérequis DNS/TCP 443 ;
+- `client-jks.properties` : copie de la configuration pour compatibilité avec les usages existants ;
 - `passwords.txt` : mots de passe client keystore, clé privée et truststore ;
 - `ca.crt` : certificat CA public.
 
 Si le Secret ne contient que `client.p12` et `ca.crt` (installation historique), le script convertit ces fichiers en JKS via `keytool`. La sortie est créée dans un **nouveau dossier `kafka-jks-<namespace>-XXXXXXXX`** avec permissions privées (`0700` pour le dossier, `0600` pour les fichiers). Aucun mot de passe n'est affiché dans le terminal. Les fichiers peuvent ensuite être téléchargés depuis Dev Spaces vers le poste cible par un canal autorisé.
 
-Configurer l'application avec le hostname de la **Route Kafka native :443**, le protocole `SSL`, puis renseigner les chemins physiques et les mots de passe du JKS. **Ne pas utiliser la Route HTTPS Kafbat** ni REST Proxy pour cette connexion Kafka native.
+Le script récupère automatiquement le hostname de **`route/kafka-poc-external`** (TLS passthrough), vérifie son type, et l'écrit dans `bootstrap.servers` avec `:443`. Les fichiers `.properties` indiquent les noms de JKS **relatifs** : une fois les fichiers transférés sur Windows/MuleSoft, remplacer ces chemins par des chemins absolus adaptés à la machine cible, ou lancer le client depuis le dossier contenant les JKS. Pour MuleSoft, renseigner séparément les champs Bootstrap Servers, SSL Keystore, Key Password et Truststore à partir de `export-config.properties` et `passwords.txt`. **Ne pas utiliser la Route HTTPS Kafbat** ni REST Proxy pour cette connexion Kafka native.
 
 **Sécurité :** le keystore JKS contient une clé privée client et `passwords.txt` contient ses secrets. Ne jamais les committer, les copier dans un canal public ou les laisser dans un répertoire partagé. Le script ne modifie aucun objet OpenShift.
 
