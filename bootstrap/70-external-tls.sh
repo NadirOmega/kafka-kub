@@ -36,6 +36,24 @@ else
   apply_manifest "$TLS_DIR/tls-secret.yaml"
 fi
 
+# Persist client credentials as a reusable Secret, independent of the local checkout.
+# Historical installations without local client keys cannot reconstruct a client identity
+# from the server Secret; they must restore their existing client material explicitly.
+if exists secret/kafka-poc-client-tls; then
+  info "REUSE persistent Kafka client TLS Secret"
+elif [[ -s "$TLS_DIR/client.p12" && -s "$TLS_DIR/ca.crt" && -s "$TLS_DIR/client.properties" ]]; then
+  info "Persist initial client TLS credentials in OpenShift Secret"
+  mkdir -p "$OUT"
+  sed "s|$TLS_DIR/|/etc/kafka/client/|g" "$TLS_DIR/client.properties" > "$OUT/client-secret.properties"
+  oc create secret generic kafka-poc-client-tls -n "$NS" \
+    --from-file=client.p12="$TLS_DIR/client.p12" \
+    --from-file=ca.crt="$TLS_DIR/ca.crt" \
+    --from-file=client.properties="$OUT/client-secret.properties" \
+    --dry-run=client -o yaml | oc apply -n "$NS" -f - >/dev/null
+else
+  warn "No persistent Kafka client TLS Secret or local client material: broker will start, but mTLS client test requires recovering credentials"
+fi
+
 # Read the existing certificate from the Kubernetes Secret. No local private keys
 # required to redeploy the broker after cleaning workloads.
 tmp="$(mktemp -d)"
