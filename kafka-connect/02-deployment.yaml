@@ -58,6 +58,9 @@ spec:
               value: "false"
             - name: CONNECT_REST_PORT
               value: "8083"
+            # Ensure REST binds to the Pod IP, not only to loopback.
+            - name: CONNECT_LISTENERS
+              value: "http://0.0.0.0:8083"
             - name: CONNECT_REST_ADVERTISED_HOST_NAME
               value: kafka-connect
             - name: CONNECT_PLUGIN_PATH
@@ -65,15 +68,21 @@ spec:
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
           # Functional API checks are performed by bootstrap/90-tests.sh.
+          # Connect may initialise its internal Kafka topics before REST binds.
+          # Probe startup only after a grace period; no liveness restart loop.
           startupProbe:
             tcpSocket:
-              port: http
+              port: 8083
+            initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: 60
+            failureThreshold: 90
+          # Actual REST endpoint check after startup; 503/connection-refused = NotReady.
           readinessProbe:
-            tcpSocket:
-              port: http
+            httpGet:
+              path: /connectors
+              port: 8083
+              scheme: HTTP
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
