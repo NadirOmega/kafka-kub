@@ -63,18 +63,16 @@ spec:
             - name: CONNECT_PLUGIN_PATH
               value: /usr/share/java
           startupProbe:
-            httpGet:
-              path: /connectors
+            tcpSocket:
               port: http
             periodSeconds: 10
-            failureThreshold: 30
-            timeoutSeconds: 5
+            failureThreshold: 60
+            timeoutSeconds: 3
           readinessProbe:
-            httpGet:
-              path: /connectors
+            tcpSocket:
               port: http
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 250m
