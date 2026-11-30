@@ -7,8 +7,8 @@ NS="$(oc project -q)"
 [[ -n "$NS" ]] || { echo "No OpenShift project selected" >&2; exit 1; }
 
 echo "Namespace: $NS"
-echo "DELETE: StatefulSet kafka-poc, Deployments kafka-ui/kafka-rest/kafka-connect/schema-registry"
-echo "KEEP: Routes, Services, Secrets, TLS certificates, PVCs, Kafka data, images"
+echo "DELETE: Kafka StatefulSet, 4 Deployments and 7 application Services"
+echo "KEEP: Routes, Secrets, TLS certificates, Kafka Cluster ID, PVC/data and images"
 
 # Check the PVC retention policy BEFORE deleting anything.
 if oc get sts kafka-poc -n "$NS" >/dev/null 2>&1; then
@@ -30,5 +30,13 @@ for name in kafka-ui kafka-rest kafka-connect schema-registry; do
 done
 oc delete statefulset kafka-poc -n "$NS" --ignore-not-found --wait=true
 
-echo "CLEAN_OK: Routes, Services, Secrets, certificates and PVCs preserved"
+# Services are stateless and will be recreated by install.sh.
+# Keep both Routes, which retain their OpenShift hostnames.
+for name in kafka-ui kafka-rest kafka-connect schema-registry \
+            kafka-poc-external kafka-poc-bootstrap kafka-poc-headless; do
+  oc delete service "$name" -n "$NS" --ignore-not-found --wait=true
+done
+
+echo "CLEAN_OK: workloads and application Services deleted."
+echo "Routes, Secrets, TLS certificates, KRaft Cluster ID and PVC/data preserved."
 echo "Reinstall: bash install-2026-11-26/install.sh"
