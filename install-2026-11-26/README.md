@@ -1,87 +1,51 @@
-# Installation Kafka — dossier du 26 novembre 2026
+# Kafka OpenShift — installation avec UN seul script
 
-Ce dossier permet de déployer le POC Kafka dans un **namespace de destination distinct de `midlleware`**, en réutilisant les images déjà présentes dans le registre OpenShift. Il ne lance pas Skopeo. Le namespace `midlleware` reste protégé comme source.
-
-## Une seule commande pour installer ou réinstaller TOUT
+**Point d'entrée unique : `install-2026-11-26/install.sh`**. Ce fichier contient **tous les manifests Kubernetes en interne** et la logique TLS : il ne fait aucun `source`, n'appelle aucun autre `.sh` et ne charge aucun YAML du dépôt pendant l'exécution.
 
 Depuis la racine du dépôt :
 
 ```bash
 git pull --ff-only
-oc project NOM_DU_NAMESPACE_CIBLE
+oc project midlleware
 bash install-2026-11-26/install.sh
 ```
 
-**`install.sh` est le point d'entrée recommandé** : il crée ou réutilise Kafka KRaft, Services headless/bootstrap, Registry, Connect, REST Proxy, Kafbat, puis **les deux Routes** :
+Le script installe dans **le namespace actif retourné par `oc project -q`**, y compris `midlleware`. Il peut aussi être utilisé dans un nouveau namespace si le ServiceAccount a le droit de récupérer les images déjà présentes dans le registre OpenShift, notamment dans le namespace source `midlleware`.
 
-- `route/kafka-ui` : navigateur Kafbat **HTTPS :443**, TLS `edge`, redirection HTTP→HTTPS, `AUTH_TYPE=LOGIN_FORM` ;
-- `route/kafka-poc-external` : client Kafka natif TLS/mTLS **:443**, `passthrough` (SNI) vers `svc/kafka-poc-external:9094`, **sans REST Proxy**.
+## Ce qu'il installe
 
-Il vérifie le `rollout status` des composants, puis imprime les ressources et les hostnames des Routes.
+- **Kafka KRaft** : 1 StatefulSet/1 Pod broker + controller, PVC gp3 10 GiB, Services bootstrap `9092` et headless ;
+- **Schema Registry** : Deployment et Service `8081` ;
+- **Kafka Connect** : Deployment et Service `8083` ;
+- **REST Proxy** : Deployment et Service `8082` ;
+- **Kafbat UI** : Deployment et Service `8080`, Secret de login `kafbat-ui-auth`, Route HTTPS `edge :443` ;
+- **Kafka natif externe** : Service `kafka-poc-external:9094`, Route `passthrough` (SNI) `:443`, listener SSL avec **mTLS** (aucun REST Proxy sur ce trajet).
 
-## Quand les ressources existent déjà
+Les probes `startupProbe` et `readinessProbe` des manifests sont TCP, avec un seuil tolérant. Un test applicatif complet reste nécessaire après installation.
 
-`install.sh` **réutilise sans les remplacer** les Services, Deployments, Routes, identifiants Kafbat, Cluster ID Kafka et PVC. Un StatefulSet Kafka existant n'est pas écrasé par le modèle historique.
+## Réinstallation et TLS
 
-S'il faut recréer le StatefulSet après un clean et que le Secret `kafka-poc-external-tls` existe, le script réinstalle le listener EXTERNAL avec **le certificat serveur du Secret existant** ; il vérifie que le SAN correspond au hostname de la Route et que le certificat est encore valide.
+- Les Routes, les Services et les Secrets existants sont **réutilisés**, sans recréer les hostnames.
+- Le PVC et l'identité KRaft sont **conservés**. Le Cluster ID n'est généré qu'en l'absence de Secret et de PVC Kafka.
+- Le Secret Kafbat est créé seulement s'il manque.
+- Les certificats serveur/client sont générés seulement à la **première** création du Secret serveur, avec `CERT_DAYS=365` par défaut (POC, pas PKI de production). Ils restent dans les Secrets OpenShift `kafka-poc-external-tls` et `kafka-poc-client-tls`. Si `keytool` est installé, les JKS clients sont également stockés.
+- Le Secret sensible `kafka-poc-ca-signing` contient la clé privée de la CA pour des opérations d'émission futures explicitement contrôlées ; restreindre fortement ses droits d'accès.
+- Si le certificat serveur est expiré ou ne correspond plus au hostname, l'installation s'arrête pour éviter une rotation implicite.
+- Si le Secret serveur existe déjà mais pas le Secret client, l'installation ne peut pas retrouver une clé privée client perdue : elle signale le problème ; les anciens certificats clients peuvent être importés avec `persist-client-tls.sh`.
+- Un Deployment existant est conservé sans rollout par défaut. Pour réappliquer les manifests des Deployments en sachant que cela peut les redémarrer : `RECONCILE=1 bash install-2026-11-26/install.sh`. Le StatefulSet Kafka existant et ses données ne sont jamais réinitialisés automatiquement.
 
-**Certificats créés une seule fois :** lors de la première exposition, `install.sh` appelle `install-external.sh`, qui génère dans `generated/<namespace>/<date_heure>/` les certificats CA/serveur/client, fichiers PKCS12 et JKS (clients Java/MuleSoft), mots de passe et endpoint. Le Secret broker est conservé d'une réinstallation à l'autre. Les certificats de ce POC sont valables **30 jours par défaut** : réutilisables tant qu'ils sont valides, pas éternellement.
-
-Si un Service ou une Route Kafka externe existe mais que le Secret TLS n'existe plus, le script s'arrête pour éviter de remplacer accidentellement une identité existante. Restaurer le Secret d'origine ; ne pas régénérer silencieusement les certificats.
-
-**Important :** ce wrapper préserve une configuration déjà existante. Il ne corrige pas automatiquement une configuration divergente d'un Deployment ; les changements des manifests nécessitent un déploiement contrôlé.
-
-## Secrets TLS persistants : aucun lien avec le dépôt local
-
-Deux Secrets sont conservés dans le namespace OpenShift :
-
-- `kafka-poc-external-tls` : certificat serveur PKCS12, CA publique, mot de passe serveur.
-- `kafka-poc-client-tls` : certificat client PKCS12, CA publique, configuration `client.properties` avec chemins internes au Pod, et, pour l'installateur du 26/11, keystore/truststore JKS et mots de passe clients.
-
-À la première installation, `install-external.sh` crée **les deux Secrets**. Les prochaines installations réutilisent les Secrets sans rotation et le test `kafka-external/smoke-test.sh` monte directement le Secret client dans le Job, **sans accéder à `generated/`**.
-
-Si le POC a été installé **avant cette correction**, migrer les fichiers client existants une seule fois :
+## Nettoyage séparé, également autonome
 
 ```bash
-oc project NOM_DU_NAMESPACE_CIBLE
-CERT_DIR=/chemin/vers/generated/namespace/date_heure bash install-2026-11-26/persist-client-tls.sh
-NS="$(oc project -q)" bash kafka-external/smoke-test.sh
-```
-
-Le script de migration refuse de remplacer un Secret client déjà présent et ne génère aucun nouveau certificat. Le Secret serveur seul ne permet **pas** de reconstruire la clé privée du client : conserver une sauvegarde initiale jusqu'à validation de la migration.
-
-**Sécurité et résilience :** les Secrets Kubernetes ne sont pas un coffre PKI ni une sauvegarde indépendante du cluster. Leur contenu est accessible aux comptes autorisés à lire les Secrets du namespace. Protéger ces droits, activer le chiffrement des Secrets au repos selon la politique du cluster et conserver une sauvegarde sécurisée hors cluster pour la reprise après perte du namespace. L'expiration des certificats et leur rotation restent à gérer.
-
-## Nettoyage des workloads, sans toucher Routes et certificats
-
-```bash
-oc project NOM_DU_NAMESPACE_CIBLE
+oc project midlleware
 bash install-2026-11-26/clean.sh
 bash install-2026-11-26/install.sh
 ```
 
-Le script `clean.sh` supprime uniquement le StatefulSet Kafka et les quatre Deployments. Il **conserve** le PVC, le Cluster ID, les Secrets TLS/Kafbat, les Services et les deux Routes (donc leurs hostnames). Il demande une confirmation et refuse si la politique de rétention risquerait de supprimer les PVC.
+`clean.sh` efface uniquement le StatefulSet Kafka et les quatre Deployments. Il **ne supprime pas** Routes, Services, PVC, Secrets, certificats, mots de passe et images. Pendant le clean, les Routes sont conservées mais leurs backends sont indisponibles.
 
-## Vérifications
+## Prérequis / limites
 
-```bash
-oc -n NOM_DU_NAMESPACE_CIBLE get sts,deploy,pods,svc,route,pvc
-oc -n NOM_DU_NAMESPACE_CIBLE get route kafka-ui -o jsonpath='{.spec.tls.termination}{"\n"}'
-oc -n NOM_DU_NAMESPACE_CIBLE get route kafka-poc-external -o jsonpath='{.spec.tls.termination}{"\n"}'
-```
+Ce script n'installe pas OpenShift, ne crée pas le namespace ni la StorageClass, et **ne télécharge pas les images** : Kafka et composants doivent déjà être accessibles dans le registre interne (ImageStreamTags Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3`). Requiert `oc`, `openssl`, `python3`, `sed`, `base64`; `keytool` optionnel pour JKS. Les autorisations namespace et d'image-pull doivent être accordées.
 
-Les résultats attendus sont `edge` pour Kafbat et `passthrough` pour Kafka natif. Le test client Kafka via la Route est inclus dans `install-external.sh` pour une première installation. Après réinstallation avec Secret TLS existant, ce wrapper vérifie le rollout mais **ne rejoue pas le test Producer/Consumer externe**. Les tests clients mTLS peuvent être relancés avec les fichiers clients conservés en lieu sûr.
-
-## Scripts historiques
-
-- `install-all.sh` : ancien installeur **fresh only** ; échoue si les ressources existent et ne doit plus être le point d'entrée recommandé.
-- `install-external.sh` : génération TLS initiale et exposition Kafka ; exécuté automatiquement par le nouveau `install.sh` lors du premier déploiement.
-- `common.sh` : adaptation locale des manifests au namespace cible, contrôle de contexte, utilitaires.
-- `install.sh` : **nouvelle commande unique**, création ou réutilisation de tous les composants.
-- `clean.sh` : retrait des workloads, avec conservation du TLS, du PVC et des Routes.
-
-## Prérequis et limites
-
-Accès `oc` au namespace cible, droits de création Routes/Secrets/Pods/Deployments/PVC/StatefulSet, `python3`, `openssl`, `keytool`, `sed`, `base64`, stockage `gp3`, permissions d'image-pull depuis `midlleware`. Le namespace ne doit **pas** être `midlleware` : `common.sh` le protège.
-
-L'architecture reste un **POC mono-broker/controller, sans haute disponibilité**. Listener interne PLAINTEXT, client Kafka externe en SSL + mTLS, CA auto-signée. Le fonctionnement complet de ce nouveau point d'entrée `install.sh` n'a pas encore été testé sur un cluster vierge : prévoir une exécution contrôlée avant de le considérer validé.
+Installation POC mono-broker, non HA, listener interne PLAINTEXT, authentification client par certificat sur le listener externe ; ne pas utiliser comme configuration de production sans revue sécurité/PKI. Les certificats dans les Secrets ne constituent pas une sauvegarde indépendante du cluster : sauvegarder ces identités en lieu sûr. **Le script a été versionné et revu statiquement, mais pas exécuté intégralement sur un cluster vierge après cette refonte.**
