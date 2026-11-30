@@ -1,0 +1,14 @@
+# Kafka POC — locally exported authentication material (never commit).
+kafka-jks-*/
+**/kafka-jks-*/
+install-2026-11-26/generated/
+kafka-external/generated/
+**/client-keystore.jks
+**/truststore.jks
+**/client.p12
+**/server.p12
+**/passwords.txt
+**/export-config.properties
+**/client-jks.properties
+**/client.properties
+**/*.key
