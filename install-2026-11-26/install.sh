@@ -122,6 +122,12 @@ else
   if exists route/kafka-poc-external || exists svc/kafka-poc-external; then
     die "Partial external TLS setup detected. Restore original Secret instead of generating new certificates."
   fi
+  # A previous generation on disk is evidence of an existing TLS identity.
+  # Never silently mint a new CA when the Secret has disappeared.
+  if [[ -d "$ROOT/install-2026-11-26/generated/$TARGET_NS" ]] && \
+     [[ -n "$(find "$ROOT/install-2026-11-26/generated/$TARGET_NS" -mindepth 1 -maxdepth 1 -type d -print -quit)" ]]; then
+    die "Historical TLS certificates exist locally but broker Secret is missing. Restore the original Secret first."
+  fi
   info "First-time TLS setup (CA, server/client certs, PKCS12, JKS, Route)"
   TARGET_NS="$TARGET_NS" bash "$ROOT/install-2026-11-26/install-external.sh"
 fi
