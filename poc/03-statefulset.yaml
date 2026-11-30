@@ -60,15 +60,21 @@ spec:
               value: "1"
             - name: KAFKA_MIN_INSYNC_REPLICAS
               value: "1"
+          # Startup and readiness check the container listener, not HTTP APIs.
+          # This avoids false errors from authenticated endpoints during startup.
+          # Functional API checks are performed by bootstrap/90-tests.sh.
           startupProbe:
             tcpSocket:
               port: kafka
             periodSeconds: 10
-            failureThreshold: 30
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             tcpSocket:
               port: kafka
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests:
               cpu: 500m
