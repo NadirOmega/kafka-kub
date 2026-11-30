@@ -42,10 +42,9 @@ spec:
             tcpSocket:
               port: http
             periodSeconds: 10
-            failureThreshold: 30
+            failureThreshold: 60
           readinessProbe:
-            httpGet:
-              path: /subjects
+            tcpSocket:
               port: http
             periodSeconds: 10
             timeoutSeconds: 3
