@@ -34,6 +34,31 @@ Les probes `startupProbe` et `readinessProbe` des manifests sont TCP, avec un se
 - Si le Secret serveur existe déjà mais pas le Secret client, l'installation ne peut pas retrouver une clé privée client perdue : elle signale le problème ; les anciens certificats clients peuvent être importés avec `persist-client-tls.sh`.
 - Un Deployment existant est conservé sans rollout par défaut. Pour réappliquer les manifests des Deployments en sachant que cela peut les redémarrer : `RECONCILE=1 bash install-2026-11-26/install.sh`. Le StatefulSet Kafka existant et ses données ne sont jamais réinitialisés automatiquement.
 
+## Export JKS physiques pour MuleSoft / Java
+
+La génération initiale conserve l'identité mTLS dans le Secret OpenShift `kafka-poc-client-tls`.
+Pour exporter des **fichiers physiques** depuis n'importe quelle session Dev Spaces :
+
+```bash
+git pull --ff-only
+oc project midlleware
+bash install-2026-11-26/export-jks.sh
+```
+
+Le script `export-jks.sh` est **autonome** et nécessite seulement `oc`, `base64`, `keytool` et les utilitaires shell standard. Il extrait, sans recréer de certificats, les fichiers :
+
+- `client-keystore.jks` : certificat et clé privée client mTLS (keystore) ;
+- `truststore.jks` : certificat CA de confiance ;
+- `client-jks.properties` : configuration Kafka Java avec chemins physiques et mots de passe ;
+- `passwords.txt` : mots de passe client keystore, clé privée et truststore ;
+- `ca.crt` : certificat CA public.
+
+Si le Secret ne contient que `client.p12` et `ca.crt` (installation historique), le script convertit ces fichiers en JKS via `keytool`. La sortie est créée dans un **nouveau dossier `kafka-jks-<namespace>-XXXXXXXX`** avec permissions privées (`0700` pour le dossier, `0600` pour les fichiers). Aucun mot de passe n'est affiché dans le terminal. Les fichiers peuvent ensuite être téléchargés depuis Dev Spaces vers le poste cible par un canal autorisé.
+
+Configurer l'application avec le hostname de la **Route Kafka native :443**, le protocole `SSL`, puis renseigner les chemins physiques et les mots de passe du JKS. **Ne pas utiliser la Route HTTPS Kafbat** ni REST Proxy pour cette connexion Kafka native.
+
+**Sécurité :** le keystore JKS contient une clé privée client et `passwords.txt` contient ses secrets. Ne jamais les committer, les copier dans un canal public ou les laisser dans un répertoire partagé. Le script ne modifie aucun objet OpenShift.
+
 ## Nettoyage séparé, également autonome
 
 ```bash
