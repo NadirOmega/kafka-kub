@@ -20,7 +20,8 @@ info(){ printf '\n==> %s\n' "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
 exists(){ oc get "$1" -n "$NS" -o name >/dev/null 2>&1; }
 render(){
-  local id="$1" file="$TMP/$id.yaml"
+  local id="$1"
+  local file="$TMP/$id.yaml"
   "manifest_$id" | sed -e "s/namespace: midlleware/namespace: $NS/g" \
     -e "s/\.midlleware\.svc/.$NS.svc/g" \
     -e "s/EXTERNAL_HOST_PLACEHOLDER/$HOST/g" > "$file"
