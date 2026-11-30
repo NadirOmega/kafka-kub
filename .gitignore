@@ -12,3 +12,4 @@ kafka-external/generated/
 **/client-jks.properties
 **/client.properties
 **/*.key
+**/client.crt
