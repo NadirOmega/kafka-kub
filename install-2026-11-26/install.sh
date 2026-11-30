@@ -894,7 +894,9 @@ if [[ -z "$SERVER_TLS_SECRET" ]]; then
     fi
     REUSE_CA=1
   elif [[ -n "$CLIENT_TLS_SECRET" || "$CURRENT_LISTENERS" == *EXTERNAL* ]]; then
-    die "Cannot reconstruct TLS: client credentials or EXTERNAL listener exist, but signing CA private key is absent. Restore kafka-poc-external-tls or the original signing CA; do not silently rotate client certs."
+    info "TLS RECOVERY BLOCKED: existing client identity or EXTERNAL listener, but signing CA unavailable"
+    info "Inspect existing Secrets: oc get secrets -n $NS | grep kafka-poc"
+    die "Restore original kafka-poc-external-tls or kafka-poc-ca-signing from backup; new server cert cannot be signed by the original CA."
   else
     info "Generate a new TLS CA (first install only)"
     openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days "$CERT_DAYS" \
