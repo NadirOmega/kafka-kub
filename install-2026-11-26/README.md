@@ -38,6 +38,20 @@ Le message historique `STOP: source namespace protected` a été retiré de `com
 
 Les probes `startupProbe` et `readinessProbe` des manifests sont TCP, avec un seuil tolérant. Un test applicatif complet reste nécessaire après installation.
 
+### Récupération du Secret serveur TLS manquant (CA déjà présente)
+
+Si le Secret `kafka-poc-external-tls` a disparu alors que `kafka-poc-ca-signing` et éventuellement `kafka-poc-client-tls` existent encore, **le script unique** lit le certificat et la clé privée de la CA depuis le Secret de signature, vérifie leur concordance, compare la CA du client existant et réémet **uniquement un certificat serveur** pour le même hostname de Route. Le Secret client n'est pas modifié, les JKS clients restent valides, la Route est conservée.
+
+Si le Secret de signature a disparu, les certificats clients seuls ne permettent pas de recréer un certificat serveur signé par l'ancienne CA. Le script s'arrête plutôt que d'effectuer une rotation implicite. Vérifier les noms de Secrets (sans afficher les clés) :
+
+```bash
+oc project midlleware
+oc get secrets -n midlleware | grep kafka-poc
+oc get sts kafka-poc -n midlleware -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_LISTENERS")].value}{"\n"}'
+```
+
+Restaurer le Secret de signature ou le Secret serveur d'origine depuis la sauvegarde. Sans cette clé, un remplacement complet de l'identité TLS nécessite une **rotation explicite** de la CA et des certificats clients, et de réexporter les JKS.
+
 ### Reprise après installation interrompue (Route Kafka déjà créée)
 
 Si `route/kafka-poc-external` existe mais que `secret/kafka-poc-external-tls` n'existe pas encore, le script réutilise la Route et son hostname, puis génère le TLS initial **uniquement si** aucun ancien Secret client, aucune clé CA de signature et aucun listener Kafka `EXTERNAL` ne signalent une identité TLS antérieure. Ainsi, `clean.sh` (qui préserve les Routes) ne bloque plus la première génération des certificats.
