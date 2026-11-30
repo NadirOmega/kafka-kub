@@ -38,16 +38,21 @@ spec:
               value: _schemas
             - name: SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR
               value: "1"
+          # Startup and readiness check the container listener, not HTTP APIs.
+          # This avoids false errors from authenticated endpoints during startup.
+          # Functional API checks are performed by bootstrap/90-tests.sh.
           startupProbe:
             tcpSocket:
               port: http
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 60
           readinessProbe:
             tcpSocket:
               port: http
             periodSeconds: 10
-            timeoutSeconds: 3
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests:
               cpu: 250m
