@@ -1,8 +1,17 @@
 # Kafka OpenShift — POC Confluent KRaft
 
-## Une seule commande pour installer ou réinstaller la stack
+## Scripts officiels (dossier unique)
 
-**Script unique recommandé : [install-2026-11-26/install.sh](install-2026-11-26/install.sh)** — autonome, avec tous les manifests incorporés. Il **ne dépend ni de `bootstrap/`, ni de `common.sh`, ni d'autres fichiers YAML**.
+| Commande | Fonction |
+|---|---|
+| `bash install-2026-11-26/install.sh` | Installe/réinstalle Kafka, Schema Registry, Connect, REST Proxy, Kafbat, Services, Routes et TLS |
+| `bash install-2026-11-26/clean.sh` | Nettoie les workloads et Services, **conserve** Routes, Secrets et données |
+| `bash install-2026-11-26/force-clean.sh` | **Efface définitivement** le POC : workloads, Services, Routes, Secrets, certificats, Cluster ID et PVC Kafka |
+| `bash install-2026-11-26/export-jks.sh` | Exporte les JKS clients et la configuration du bootstrap Kafka externe :443 |
+
+Tous les scripts sont autonomes, sans dépendance entre eux.
+
+### Installation
 
 ```bash
 git pull --ff-only
@@ -10,25 +19,25 @@ oc project midlleware
 bash install-2026-11-26/install.sh
 ```
 
-Le script installe Kafka, Schema Registry, Kafka Connect, REST Proxy, Kafbat avec login et **les deux Routes** : Kafbat HTTPS `edge` et Kafka natif TLS/mTLS `passthrough` sur 443. Il réutilise les PVC, Secrets, certificats et Routes existants.
+### Remise à zéro définitive du POC
 
-Pour nettoyer uniquement les workloads puis réinstaller :
+**Attention : perte irréversible des topics/messages Kafka, mots de passe et certificats TLS.** La remise à zéro conserve seulement le namespace et les images du registre.
 
 ```bash
-bash install-2026-11-26/clean.sh
+oc project midlleware
+bash install-2026-11-26/force-clean.sh
+# Confirmer en tapant FORCE-CLEAN midlleware
 bash install-2026-11-26/install.sh
+bash install-2026-11-26/export-jks.sh
 ```
 
-Le nettoyage conserve les données Kafka, tous les Secrets TLS/KRaft, Services et Routes. Il demande confirmation. **Ne pas supprimer manuellement le PVC ni le Cluster ID.**
+Pour une simple réinstallation en conservant TLS, Routes et données, employer `clean.sh` au lieu de `force-clean.sh`.
 
-Les certificats sont générés une seule fois à la première installation puis conservés dans les Secrets OpenShift ; ils expirent toujours à leur date de validité et nécessitent une rotation contrôlée.
+Voir [install-2026-11-26/README.md](install-2026-11-26/README.md) pour les prérequis, les composants, les Secrets persistants et le fonctionnement exact de chaque script.
 
-**Prérequis :** images déjà présentes dans le registre OpenShift, StorageClass `gp3`, outils `oc`, `python3`, `openssl`, `sed`, `base64` et droits dans le namespace. Il ne fait pas d'import Skopeo. Pour plus de détails, lire la [documentation du script unique](install-2026-11-26/README.md).
+## Documentation d'architecture
 
-## Documentation historique
+- [HANDOFF.md](HANDOFF.md) — architecture, tests et incidents du POC.
+- [kafka-external/README.md](kafka-external/README.md) — Kafka natif TLS passthrough/SNI et limitations des Routes OpenShift.
 
-- [HANDOFF.md](HANDOFF.md) — architecture, tests et incidents du POC
-- [kafka-external/README.md](kafka-external/README.md) — explication TLS passthrough/SNI
-- [bootstrap/README.md](bootstrap/README.md) — scripts fonctionnels **historiques**, non nécessaires à l'installation unique
-
-**Limites :** POC Kafka KRaft mono-broker/controller, listener interne PLAINTEXT, pas de HA ni de PKI de production. Le nouveau script unique n'a pas encore été testé de bout en bout sur un cluster vierge.
+Le POC reste mono-broker/controller, sans haute disponibilité. Le listener interne est PLAINTEXT, le listener externe est TLS avec certificats clients. Le script ne télécharge pas les images et n'a pas encore été exécuté de bout en bout sur ton cluster après ces modifications.
