@@ -1,4 +1,4 @@
-# DO NOT APPLY DIRECTLY: use kafka-external/prepare.sh to inject the Route host.
+# Template only: install-2026-11-26/install.sh injects the Route hostname, namespace and resolved image before oc apply.
 # POC: extra TLS listener is protected by required mTLS client certificates.
 apiVersion: apps/v1
 kind: StatefulSet
