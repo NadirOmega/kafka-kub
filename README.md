@@ -1,47 +1,39 @@
-# Kafka OpenShift — POC Confluent Kafka KRaft sans Operator
+# Kafka OpenShift — Confluent POC natif Kubernetes, sans Operator
 
-**Documentation à jour :**
-- [HANDOFF.md](HANDOFF.md) — contexte technique, architecture validée, incidents et limitations
-- [bootstrap/README.md](bootstrap/README.md) — installation **de zéro**, scripts par composant et tests
-- [kafka-external/README.md](kafka-external/README.md) — listener Kafka TLS/mTLS sur Route passthrough :443
+[Handoff d'architecture](HANDOFF.md) · [Scripts d'installation et de nettoyage](bootstrap/README.md) · [Kafka externe TLS passthrough](kafka-external/README.md)
 
-## Plateforme fonctionnelle observée (10 novembre 2026)
+Namespace **`midlleware`**, 1 StatefulSet Kafka KRaft (1 broker/controller + PVC gp3), Schema Registry, Kafka Connect, Kafka REST Proxy, Kafbat UI, **2 Routes** (UI HTTPS edge, Kafka natif TLS passthrough avec mTLS sur 443).
 
-Namespace **`midlleware`**. Kafka KRaft mono-broker avec volume `gp3` et listeners `INTERNAL:9092`, `CONTROLLER:9093`, `EXTERNAL:9094` (Route TLS passthrough sur :443). Schema Registry, Kafka Connect, REST Proxy et Kafbat UI sont opérationnels. Producer/consumer Kafka natif sur :443 testés **depuis un Pod**, non depuis un PC externe.
-
-Confluent `cp-*:8.4.0-1-ubi9`. Kafbat `a0aaba3` officielle **non UBI** — dérogation POC. UI via Route HTTPS avec `LOGIN_FORM` (Secret Kubernetes).
-
-## Nouveau déploiement (namespace vide uniquement)
+## Installation/réinstallation simple
 
 ```bash
+git pull --ff-only
 oc project midlleware
-bash bootstrap/00-preflight.sh
 bash bootstrap/install-all.sh
 bash bootstrap/90-tests.sh
 ```
 
-`install-all.sh` réalise images → Kafka → Schema Registry → Connect → REST Proxy → Kafbat. Il refuse le StatefulSet ou le PVC Kafka existant. Il **ne crée aucune Route publique**.
+`install-all.sh` crée les composants absents et **réutilise ceux qui existent déjà** sans rollout par défaut, y compris les Secrets, le Cluster ID, le PVC et les Routes. Pour appliquer explicitement une nouvelle configuration de Deployment : `RECONCILE=1 bash bootstrap/install-all.sh`.
 
-Les extensions sont **optionnelles** :
+Le test externe optionnel est `TEST_EXTERNAL=1 bash bootstrap/90-tests.sh` lorsque les fichiers clients mTLS locaux existent.
 
-```bash
-bash bootstrap/65-kafbat-route.sh   # UI HTTPS avec login (si autorisé)
-bash bootstrap/70-external-tls.sh   # Kafka natif mTLS via Route 443
-TEST_EXTERNAL=1 bash bootstrap/90-tests.sh
-```
-
-**Ne lance pas l'installation neuve sur le POC actuellement déployé** : le but est de reconstruire un environnement vide, pas de réinitialiser ses données. Pour tester l'instance actuelle, utilise uniquement :
+## Nettoyage des workloads, sans supprimer les données
 
 ```bash
-bash bootstrap/90-tests.sh
+bash bootstrap/clean.sh
+bash bootstrap/install-all.sh
 ```
 
-## Avertissements
+Le nettoyage supprime les 4 Deployments et le StatefulSet Kafka ; conserve les **Routes, Services, Secrets, certificats, images, PVC et messages Kafka**. S'il est interdit de conserver le PVC en supprimant le StatefulSet, il refuse l'opération. Il demande une confirmation interactive.
 
-- `poc/02-cluster-id-secret.yaml` est un ancien Secret propre au PVC historique. **Ne jamais appliquer tout `poc/` sur une nouvelle installation** : `bootstrap/20-kafka.sh` génère son propre ID stable.
-- `poc/03-statefulset.yaml` décrit le broker **interne seulement**. `kafka-external/statefulset.template.yaml` sert de modèle pour la version TLS ; le hostname réel est injecté localement, jamais dans Git.
-- Les répertoires `bootstrap/generated/` et `kafka-external/generated/` contiennent des configurations et secrets locaux, ignorés par Git.
-- Les certificats de test sont valables 30 jours. Leur rotation n'est pas automatisée.
-- POC mono-broker avec listener interne PLAINTEXT. **Non homologué production**.
+**Ne jamais appliquer `poc/02-cluster-id-secret.yaml` sur un nouveau volume et ne jamais régénérer le cluster ID d'un PVC existant.**
 
-Voir [bootstrap/README.md](bootstrap/README.md) avant toute exécution.
+## TLS
+
+La Route Kafka est configurée en `passthrough` (SNI), **sans REST Proxy** : le protocole Kafka natif circule dans TLS vers `kafka-poc-external:9094`. La configuration externe utilise mTLS. Les certificats de test sont générés une seule fois, conservés dans le Secret et réutilisés tant que leur SAN correspond au hostname et qu'ils sont **encore valides**. Certificats POC historiques : durée initiale de 30 jours, **aucune rotation automatique**.
+
+Les tests du protocole Kafka via le port 443 ont réussi depuis OpenShift ; la connectivité d'un PC externe dépend encore du réseau/proxy.
+
+## Limites
+
+Ce POC n'est ni HA ni homologué production. Le listener interne reste `PLAINTEXT`, la CA POC est auto-signée et le login Kafbat est local. La reconstruction avec cette nouvelle version des scripts nécessite une validation dans l'environnement OpenShift cible.
