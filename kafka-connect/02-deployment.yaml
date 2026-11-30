@@ -65,9 +65,6 @@ spec:
               value: kafka-connect
             - name: CONNECT_PLUGIN_PATH
               value: /usr/share/java
-          # Startup and readiness check the container listener, not HTTP APIs.
-          # This avoids false errors from authenticated endpoints during startup.
-          # Functional API checks are performed by bootstrap/90-tests.sh.
           # Connect may initialise its internal Kafka topics before REST binds.
           # Probe startup only after a grace period; no liveness restart loop.
           startupProbe:
