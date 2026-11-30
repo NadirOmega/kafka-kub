@@ -53,7 +53,7 @@ image_for(){
 }
 apply_podspec(){
   local resource="$1" id="$2" image="$3" file
-  if exists "$resource" && [[ "$RECONCILE" != 1 ]]; then
+  if exists "$resource" && [[ "$RECONCILE" != 1 ]] && [[ "$resource" != deployment/kafka-connect ]]; then
     info "REUSE $resource"
     return
   fi
@@ -377,6 +377,9 @@ spec:
               value: "false"
             - name: CONNECT_REST_PORT
               value: "8083"
+            # Bind REST explicitly to the Pod IP (not only localhost).
+            - name: CONNECT_LISTENERS
+              value: "http://0.0.0.0:8083"
             - name: CONNECT_REST_ADVERTISED_HOST_NAME
               value: kafka-connect
             - name: CONNECT_PLUGIN_PATH
@@ -384,15 +387,20 @@ spec:
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
           # Functional API checks are performed by bootstrap/90-tests.sh.
+          # Connect may initialise Kafka internal topics before REST is bound.
           startupProbe:
             tcpSocket:
-              port: http
+              port: 8083
+            initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 60
+          # Checks the worker HTTP API after the startup probe succeeds.
           readinessProbe:
-            tcpSocket:
-              port: http
+            httpGet:
+              path: /connectors
+              port: 8083
+              scheme: HTTP
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
@@ -804,7 +812,12 @@ oc rollout status deployment/schema-registry -n "$NS" --timeout=300s
 ensure svc/kafka-connect kcsvc
 WORKLOAD_IMAGE="$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"
 apply_podspec deployment/kafka-connect kc "$WORKLOAD_IMAGE"
-oc rollout status deployment/kafka-connect -n "$NS" --timeout=300s
+if ! oc rollout status deployment/kafka-connect -n "$NS" --timeout=300s; then
+  echo "Kafka Connect not Ready: showing diagnostic logs (not necessarily a probe configuration issue)" >&2
+  oc get pods -n "$NS" -l app=kafka-connect -o wide || true
+  oc logs -n "$NS" deployment/kafka-connect --tail=100 || true
+  die "Kafka Connect failed to become Ready. Inspect configuration and Kafka connectivity."
+fi
 ensure svc/kafka-rest rpsvc
 WORKLOAD_IMAGE="$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
 apply_podspec deployment/kafka-rest rp "$WORKLOAD_IMAGE"
