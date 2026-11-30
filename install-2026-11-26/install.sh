@@ -864,9 +864,21 @@ ensure route/kafka-poc-external extroute
 HOST="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.host}')"
 [[ "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid Kafka Route hostname"
 
-if ! exists secret/kafka-poc-external-tls; then
-  [[ "$ROUTE_PREEXISTED" == 0 ]] || die "Existing Route without its TLS Secret: restore identity instead of minting a new CA"
-  info "Generate CA/server/client TLS identity ONCE; persist in OpenShift Secrets"
+# Existing Routes are kept deliberately across clean/install cycles.
+# Their presence alone does not mean a prior TLS identity was issued.
+SERVER_TLS_SECRET="$(oc get secret kafka-poc-external-tls -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
+if [[ -z "$SERVER_TLS_SECRET" ]]; then
+  # Never issue a new CA if ANY old TLS identity may still exist.
+  CLIENT_TLS_SECRET="$(oc get secret kafka-poc-client-tls -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
+  SIGNING_CA_SECRET="$(oc get secret kafka-poc-ca-signing -n "$NS" --ignore-not-found -o jsonpath='{.metadata.name}')"
+  CURRENT_LISTENERS="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_LISTENERS")].value}')"
+  if [[ -n "$CLIENT_TLS_SECRET" || -n "$SIGNING_CA_SECRET" || "$CURRENT_LISTENERS" == *EXTERNAL* ]]; then
+    die "Broker TLS Secret missing, but old client/CA credentials or EXTERNAL listener exist. Restore kafka-poc-external-tls (do NOT generate a different CA)."
+  fi
+  if [[ "$ROUTE_PREEXISTED" == 1 ]]; then
+    info "REUSE pre-existing passthrough Route $HOST (no TLS identity exists yet)"
+  fi
+  info "Generate first TLS CA/server/client identity ONCE; persist in OpenShift Secrets"
   openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days "$CERT_DAYS" \
     -subj '/CN=Kafka POC local CA' -addext 'basicConstraints=critical,CA:TRUE' \
     -addext 'keyUsage=critical,keyCertSign,cRLSign' \
