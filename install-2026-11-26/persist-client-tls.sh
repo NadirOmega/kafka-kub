@@ -19,7 +19,6 @@ DIR="${CERT_DIR:-}"
 for name in client.p12 ca.crt client.properties; do
   [[ -s "$DIR/$name" ]] || { echo "Missing file: $DIR/$name" >&2; exit 1; }
 done
-mkdir -p "$(dirname "$DIR")" 2>/dev/null || true
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 sed "s|$DIR/|/etc/kafka/client/|g" "$DIR/client.properties" > "$TMP/client.properties"
