@@ -9,6 +9,18 @@ done
 NS="$(oc project -q)"
 [[ -n "$NS" ]] || { echo "ERROR: select OpenShift namespace" >&2; exit 1; }
 SECRET=kafka-poc-client-tls
+ROUTE=kafka-poc-external
+# The external Kafka endpoint is a native TCP/TLS OpenShift passthrough Route,
+# not the Kafka REST Proxy or the Kafbat HTTPS Route.
+ROUTE_TLS="$(oc get route "$ROUTE" -n "$NS" -o jsonpath='{.spec.tls.termination}')"
+[[ "$ROUTE_TLS" == passthrough ]] || {
+  echo "ERROR: route/$ROUTE is not a TLS passthrough Route." >&2; exit 1;
+}
+BOOTSTRAP_HOST="$(oc get route "$ROUTE" -n "$NS" -o jsonpath='{.spec.host}')"
+[[ "$BOOTSTRAP_HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || {
+  echo "ERROR: invalid Kafka external Route hostname." >&2; exit 1;
+}
+BOOTSTRAP="$BOOTSTRAP_HOST:443"
 oc get "secret/$SECRET" -n "$NS" >/dev/null || {
   echo "ERROR: client TLS Secret missing. Restore or migrate original client keys first." >&2; exit 1;
 }
@@ -73,24 +85,43 @@ keytool -list -keystore "$OUT/truststore.jks" -storetype JKS \
     echo "ERROR: invalid truststore.jks or password" >&2; exit 1;
   }
 unset EXPORT_KS_PASS EXPORT_TS_PASS
-cat > "$OUT/client-jks.properties" <<EOF
+cat > "$OUT/export-config.properties" <<EOF
+# Native Kafka external bootstrap via OpenShift TLS passthrough Route (SNI).
+# All JKS files can be copied to the same folder on Windows or MuleSoft.
+# Replace the keystore/truststore paths with actual absolute paths on the target.
+bootstrap.servers=$BOOTSTRAP
 security.protocol=SSL
 ssl.keystore.type=JKS
-ssl.keystore.location=$OUT/client-keystore.jks
+ssl.keystore.location=client-keystore.jks
 ssl.keystore.password=$KS_PASS
 ssl.key.password=$KEY_PASS
 ssl.truststore.type=JKS
-ssl.truststore.location=$OUT/truststore.jks
+ssl.truststore.location=truststore.jks
 ssl.truststore.password=$TS_PASS
+EOF
+# Keep the historical filename for compatibility with existing client tests.
+cp "$OUT/export-config.properties" "$OUT/client-jks.properties"
+cat > "$OUT/connection-info.txt" <<EOF
+Kafka native external bootstrap: $BOOTSTRAP
+Protocol: SSL (mTLS)
+OpenShift Route: $ROUTE
+TLS termination: passthrough (SNI required)
+Client keystore: client-keystore.jks (type JKS)
+Client truststore: truststore.jks (type JKS)
+Java properties: export-config.properties
+Important: this is Kafka native TCP/TLS, NOT an HTTPS URL.
+The remote client needs network and DNS access to $BOOTSTRAP_HOST on TCP 443.
 EOF
 cat > "$OUT/passwords.txt" <<EOF
 client_keystore_password=$KS_PASS
 client_key_password=$KEY_PASS
 truststore_password=$TS_PASS
 EOF
-chmod 600 "$OUT/client-jks.properties" "$OUT/passwords.txt" "$OUT/client-keystore.jks" "$OUT/truststore.jks"
+chmod 600 "$OUT/export-config.properties" "$OUT/client-jks.properties" "$OUT/connection-info.txt" "$OUT/passwords.txt" "$OUT/client-keystore.jks" "$OUT/truststore.jks"
 unset KS_PASS KEY_PASS TS_PASS
 echo "SUCCESS: JKS exported into $OUT"
-echo "client-keystore.jks, truststore.jks, client-jks.properties, passwords.txt, ca.crt"
+echo "Kafka external bootstrap: $BOOTSTRAP"
+echo "Files: export-config.properties, connection-info.txt, client-keystore.jks, truststore.jks,"
+echo "       client-jks.properties, passwords.txt, ca.crt"
 echo "Passwords were NOT printed. Treat the export directory as sensitive."
 OK=1
