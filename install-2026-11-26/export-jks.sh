@@ -3,7 +3,7 @@
 # No repo-local certificates, no other scripts, no changes to OpenShift resources.
 set -Eeuo pipefail
 umask 077
-for cmd in oc base64 keytool grep cut; do
+for cmd in oc base64 keytool grep cut openssl cmp; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: missing $cmd" >&2; exit 1; }
 done
 NS="$(oc project -q)"
@@ -85,6 +85,57 @@ keytool -list -keystore "$OUT/truststore.jks" -storetype JKS \
     echo "ERROR: invalid truststore.jks or password" >&2; exit 1;
   }
 unset EXPORT_KS_PASS EXPORT_TS_PASS
+
+# Export PEM equivalents of the SAME client identity; never issue a new certificate.
+# Prefer the persisted PKCS12 when available; fall back to converting the client JKS
+# into a temporary PKCS12 (this also supports historical Secrets containing only JKS).
+PEM_P12="$OUT/client.p12"
+if has_key client.p12 && has_key client.properties; then
+  extract client.p12 client.p12
+  extract client.properties original-client.properties
+  PEM_PASS="$(property ssl.keystore.password "$OUT/original-client.properties")"
+  [[ -n "$PEM_PASS" ]] || { echo "ERROR: PKCS12 password missing in client.properties" >&2; exit 1; }
+  rm -f "$OUT/original-client.properties"
+else
+  PEM_P12="$OUT/temporary-client.p12"
+  PEM_PASS="$KS_PASS"
+  export EXPORT_KS_PASS="$KS_PASS" EXPORT_KEY_PASS="$KEY_PASS" PEM_PASS
+  keytool -importkeystore -noprompt \
+    -srckeystore "$OUT/client-keystore.jks" -srcstoretype JKS \
+    -srcstorepass:env EXPORT_KS_PASS -srckeypass:env EXPORT_KEY_PASS \
+    -destkeystore "$PEM_P12" -deststoretype PKCS12 \
+    -deststorepass:env PEM_PASS -destkeypass:env PEM_PASS >/dev/null 2>&1 || {
+      echo "ERROR: cannot extract the original client key from JKS" >&2; exit 1;
+    }
+  unset EXPORT_KS_PASS EXPORT_KEY_PASS
+fi
+export PEM_PASS
+openssl pkcs12 -in "$PEM_P12" -passin env:PEM_PASS -clcerts -nokeys \
+  | openssl x509 -out "$OUT/client.crt" || {
+    echo "ERROR: unable to extract the client certificate" >&2; exit 1;
+  }
+# Unencrypted PEM private key as requested. Restrict its permissions immediately.
+openssl pkcs12 -in "$PEM_P12" -passin env:PEM_PASS -nocerts -nodes \
+  | openssl pkey -out "$OUT/client.key" || {
+    echo "ERROR: unable to extract the client private key" >&2; exit 1;
+  }
+chmod 600 "$OUT/client.crt" "$OUT/client.key"
+unset PEM_PASS
+# Do not leave an intermediate PKCS12 key bundle behind.
+rm -f "$OUT/client.p12" "$OUT/temporary-client.p12"
+
+# Check the PEM pair really belongs together and is signed by the exported CA.
+openssl x509 -in "$OUT/client.crt" -pubkey -noout \
+  | openssl pkey -pubin -outform DER > "$OUT/cert-pub.der"
+openssl pkey -in "$OUT/client.key" -pubout -outform DER > "$OUT/key-pub.der"
+cmp -s "$OUT/cert-pub.der" "$OUT/key-pub.der" || {
+  echo "ERROR: exported client.crt and client.key do not match" >&2; exit 1;
+}
+rm -f "$OUT/cert-pub.der" "$OUT/key-pub.der"
+openssl verify -CAfile "$OUT/ca.crt" -purpose sslclient "$OUT/client.crt" >/dev/null || {
+  echo "ERROR: exported client.crt is not a valid client certificate for ca.crt" >&2; exit 1;
+}
+
 cat > "$OUT/export-config.properties" <<EOF
 # Native Kafka external bootstrap via OpenShift TLS passthrough Route (SNI).
 # All JKS files can be copied to the same folder on Windows or MuleSoft.
@@ -119,9 +170,10 @@ truststore_password=$TS_PASS
 EOF
 chmod 600 "$OUT/export-config.properties" "$OUT/client-jks.properties" "$OUT/connection-info.txt" "$OUT/passwords.txt" "$OUT/client-keystore.jks" "$OUT/truststore.jks"
 unset KS_PASS KEY_PASS TS_PASS
-echo "SUCCESS: JKS exported into $OUT"
+echo "SUCCESS: JKS and PEM client certificates exported into $OUT"
 echo "Kafka external bootstrap: $BOOTSTRAP"
 echo "Files: export-config.properties, connection-info.txt, client-keystore.jks, truststore.jks,"
-echo "       client-jks.properties, passwords.txt, ca.crt"
-echo "Passwords were NOT printed. Treat the export directory as sensitive."
+echo "       client-jks.properties, passwords.txt, ca.crt, client.crt, client.key"
+echo "Passwords were NOT printed. client.key is an UNENCRYPTED private key."
+echo "Keep the entire directory private; do not commit, email, or expose it."
 OK=1
