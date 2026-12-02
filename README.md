@@ -9,7 +9,7 @@
 | `install-2026-11-26/init.sh` | Initialise ou vérifie Cluster ID, PVC, identité TLS serveur/client, CA, login Kafbat et Routes | Réutilise les ressources existantes |
 | `install-2026-11-26/install.sh` | Applique les cinq ConfigMaps et installe Kafka, Connect, Schema Registry, REST Proxy, Kafbat et les Services | Ne modifie jamais les identités TLS et le Cluster ID |
 | `install-2026-11-26/soft-clean.sh` | Supprime StatefulSet, quatre Deployments, sept Services et cinq ConfigMaps | **Conserve PVC, topics/messages, Secrets et Routes** |
-| `install-2026-11-26/force-clean.sh` | Efface le POC, y compris les Secrets, les Routes et le PVC | Conserve namespace et images |
+| `install-2026-11-26/force-clean.sh` | Efface le POC, y compris les Secrets, les Routes et les PVC | Conserve namespace et images |
 | `install-2026-11-26/export-jks.sh` | Exporte les JKS et les fichiers PEM `ca.crt`, `client.crt`, `client.key` | Lecture seule |
 
 ### Première installation
@@ -43,7 +43,7 @@ bash install-2026-11-26/init.sh
 bash install-2026-11-26/install.sh
 ```
 
-**Destructif :** supprime les topics/messages Kafka, l'identité KRaft, les certificats TLS et les credentials Kafbat. Réexporter les JKS et PEM après cette opération. La suppression du PVC ne garantit pas la purge du volume physique si la politique de rétention du stockage est différente.
+**Destructif :** supprime également le PVC des plugins Kafka Connect et ses JAR, les topics/messages Kafka, l'identité KRaft, les certificats TLS et les credentials Kafbat. Réexporter les JKS et PEM après cette opération. La suppression du PVC ne garantit pas la purge du volume physique si la politique de rétention du stockage est différente.
 
 ## Configuration par composant
 
@@ -83,3 +83,7 @@ Voir [install-2026-11-26/README.md](install-2026-11-26/README.md) et [kafka-exte
 - **Première initialisation :** `init.sh` crée le PVC **après** avoir préparé et vérifié la configuration TLS. En cas d'interruption avant la création du PVC, il peut reprendre les étapes manquantes sans réinitialiser un volume existant.
 
 La protection TLS est volontairement stricte : si un ancien PVC existe mais que des Secrets TLS manquent, il faut restaurer les identités d'origine depuis une sauvegarde ou effectuer une remise à zéro **explicitement destructrice** du POC. Les images Confluent en version/tag mutable doivent être figées par digest dans Git pour garantir une reproductibilité stricte.
+
+## Plugins Kafka Connect persistants
+
+`install.sh` crée le PVC `kafka-connect-plugins` (gp3, 5 GiB, RWO). Le Deployment monte `/opt/kafka/plugins` et la ConfigMap ajoute ce chemin à `CONNECT_PLUGIN_PATH`. Le soft-clean conserve ce PVC, le force-clean le supprime. Voir [Kafka Connect](kafka-connect/README.md) pour le transfert des JAR sans tar et le redémarrage ciblé.

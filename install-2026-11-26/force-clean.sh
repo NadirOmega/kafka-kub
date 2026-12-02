@@ -28,6 +28,7 @@ PERMANENTLY DELETE:
   ConfigMaps: kafka-config, kafka-connect-config, schema-registry-config,
               kafka-rest-config, kafbat-config
   PVC: kafka-data-kafka-poc-0 — ALL KAFKA TOPICS AND DATA
+       kafka-connect-plugins — ALL UPLOADED PLUGINS
 
 KEEP: OpenShift namespace, ImageStreams/images, permissions,
       unrelated application resources
@@ -74,11 +75,16 @@ oc delete secret kafka-poc-cluster-id kafka-poc-external-tls kafka-poc-client-tl
   -n "$NS" --ignore-not-found --wait=true
 
 echo "Deleting Kafka PVC and ALL stored messages/topics..."
-oc delete pvc kafka-data-kafka-poc-0 -n "$NS" --ignore-not-found --wait=true
+oc delete pvc kafka-data-kafka-poc-0 kafka-connect-plugins -n "$NS" --ignore-not-found --wait=true
 
 # Explicitly check for the expected PVC so a failed deletion cannot be treated as clean.
 if oc get pvc kafka-data-kafka-poc-0 -n "$NS" >/dev/null 2>&1; then
   echo "ERROR: Kafka PVC still exists; do not reinstall until it is removed." >&2
+  exit 1
+fi
+
+if oc get pvc kafka-connect-plugins -n "$NS" >/dev/null 2>&1; then
+  echo "ERROR: Kafka Connect plugins PVC still exists." >&2
   exit 1
 fi
 

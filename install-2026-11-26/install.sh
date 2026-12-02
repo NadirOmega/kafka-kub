@@ -32,6 +32,7 @@ render(){
     kbase) source_file="$ROOT/poc/03-statefulset.yaml" ;;
     srsvc) source_file="$ROOT/schema-registry/01-service.yaml" ;;
     sr) source_file="$ROOT/schema-registry/02-deployment.yaml" ;;
+    kcpvc) source_file="$ROOT/kafka-connect/01-pvc-plugins.yaml" ;;
     kcsvc) source_file="$ROOT/kafka-connect/01-service.yaml" ;;
     kc) source_file="$ROOT/kafka-connect/02-deployment.yaml" ;;
     rpsvc) source_file="$ROOT/kafka-rest/01-service.yaml" ;;
@@ -168,6 +169,7 @@ IMAGE="$(image_for cp-schema-registry 8.4.0-1-ubi9 deployment/schema-registry)"
 apply_podspec deployment/schema-registry sr "$IMAGE" "$SRCFG_HASH"
 oc rollout status deployment/schema-registry -n "$NS" --timeout=300s
 
+ensure pvc/kafka-connect-plugins kcpvc
 KCCFG_HASH="$(apply_config kccfg)"
 ensure svc/kafka-connect kcsvc
 IMAGE="$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"

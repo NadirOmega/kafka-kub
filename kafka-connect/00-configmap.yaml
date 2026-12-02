@@ -21,4 +21,4 @@ data:
   CONNECT_REST_PORT: "8083"
   CONNECT_LISTENERS: "http://0.0.0.0:8083"
   CONNECT_REST_ADVERTISED_HOST_NAME: "kafka-connect"
-  CONNECT_PLUGIN_PATH: "/usr/share/java"
+  CONNECT_PLUGIN_PATH: "/usr/share/java,/opt/kafka/plugins"

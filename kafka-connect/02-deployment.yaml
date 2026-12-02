@@ -1,4 +1,4 @@
-# POC : Kafka Connect distributed mode with one worker, no connector plugins added.
+# POC : Kafka Connect distributed mode with one worker, persistent external connector plugins.
 # Internal Kafka topics auto-created with RF=1 for the existing one-broker POC.
 apiVersion: apps/v1
 kind: Deployment
@@ -30,6 +30,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: kafka-connect-config
+          volumeMounts:
+            - name: connector-plugins
+              mountPath: /opt/kafka/plugins
           # Connect may initialise its internal Kafka topics before REST binds.
           # Probe startup only after a grace period; no liveness restart loop.
           startupProbe:
@@ -55,3 +58,8 @@ spec:
             limits:
               cpu: "2"
               memory: 2Gi
+
+      volumes:
+        - name: connector-plugins
+          persistentVolumeClaim:
+            claimName: kafka-connect-plugins
