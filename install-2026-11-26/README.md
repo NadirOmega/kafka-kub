@@ -1,77 +1,91 @@
-# Kafka OpenShift — scripts du POC
+# Déploiement Kafka OpenShift — procédure actuelle
 
-Dans `install-2026-11-26/`, **quatre scripts de commande**, sans `common.sh`, sans `bootstrap/` et sans appel à d'autres scripts du dépôt. **`install.sh` lit directement les fichiers YAML versionnés** dans les dossiers des composants.
+Tous les scripts sont dans ce dossier. Le point d'entrée de déploiement est **install.sh** ; les cinq ConfigMaps sont versionnées dans les dossiers des composants, et non générées avec des variables Bash en dur.
 
-| Script | Usage |
+| Script | Rôle |
 |---|---|
-| `install.sh` | Installation/réinstallation de Kafka, Connect, Schema Registry, REST Proxy, Kafbat, Services et deux Routes, avec TLS en Secrets OpenShift |
-| `clean.sh` | Nettoyage des workloads et Services ; **conserve** Routes, Secrets, certificats, Cluster ID et PVC |
-| `force-clean.sh` | **Remise à zéro définitive** : workloads, Services, Routes, Secrets TLS, identité KRaft et PVC/données Kafka |
-| `export-jks.sh` | Export des JKS clients et de `export-config.properties` avec le bootstrap externe `:443` depuis la Route Kafka |
+| `init.sh` | Initialisation réentrante : Cluster ID KRaft, PVC, identité TLS mTLS, Secrets Kafbat, Routes et hostname |
+| `install.sh` | Réconciliation à partir des 5 ConfigMaps et des manifests des workloads/Services. Nécessite `init.sh` au préalable |
+| `soft-clean.sh` | Supprime Kafka StatefulSet, 4 Deployments, 7 Services et 5 ConfigMaps, **conserve PVC, Secrets, Routes et les données Kafka** |
+| `force-clean.sh` | Supprime l'ensemble du POC y compris PVC, Secrets, certificats et Routes |
+| `export-jks.sh` | Exporte les JKS clients, `ca.crt`, `client.crt` et `client.key` non chiffrée |
 
-## 1. Installation
-
-Depuis la racine du dépôt :
+## Première installation
 
 ```bash
 git pull --ff-only
 oc project midlleware
+bash install-2026-11-26/init.sh
 bash install-2026-11-26/install.sh
 ```
 
-Le script unique localise la racine du dépôt depuis son propre chemin et applique les manifests YAML versionnés, même si la commande est lancée depuis un autre répertoire. Il suppose que les images Kafka Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3` sont déjà présentes dans le registre OpenShift, avec accès pull autorisé. Il ne fait aucun import Skopeo. `gp3` doit être disponible. Prérequis : `oc`, `openssl`, `python3`, `sed`, `base64` ; `keytool` pour produire les JKS dès la création du client.
+La création des ConfigMaps se fait **pendant install**, une par composant :
 
-**Composants :** Kafka KRaft mono-broker/controller, PVC gp3 10 GiB, Services Kafka bootstrap/headless/externe ; Schema Registry `8081`, Kafka Connect `8083`, REST Proxy `8082`, Kafbat `8080` avec login ; Route Kafbat HTTPS `edge :443` et Route Kafka native TLS/mTLS `passthrough/SNI :443` vers `9094`. Le listener Kafka interne reste PLAINTEXT pour ce POC.
+- `poc/00-configmap.yaml` : Kafka broker/controller ;
+- `kafka-connect/00-configmap.yaml` : Kafka Connect ;
+- `schema-registry/00-configmap.yaml` : Schema Registry ;
+- `kafka-rest/00-configmap.yaml` : REST Proxy ;
+- `kafka-ui/00-configmap.yaml` : Kafbat UI.
 
-Kafka Connect utilise `CONNECT_LISTENERS=http://0.0.0.0:8083`, `startupProbe` TCP tolérante et `readinessProbe` HTTP `GET /connectors`. Le script applique la configuration Connect même si son Deployment existait.
+Toutes les valeurs sont des chaînes adaptées à `envFrom.configMapRef`. Les valeurs sensibles restent dans les Secrets consommés par `env.valueFrom.secretKeyRef`.
 
-## 2. Nettoyage normal — conserve TLS, Routes et données
+Le script calcule un hash du fichier de ConfigMap rendu et l'inscrit dans le template Pod. Une nouvelle configuration provoque ainsi une mise à jour des Pods correspondants lors de l'installation. Les modifications de configuration Kafka portant sur son identité et ses paramètres KRaft doivent être traitées comme des migrations contrôlées.
+
+## Rôle exact de init.sh
+
+- Vérifie le namespace OpenShift courant et l'accès à la StorageClass `gp3`.
+- Crée le Secret `kafka-poc-cluster-id` **seulement si absent** ; si le PVC Kafka existe sans ce Secret, l'initialisation est bloquée.
+- Crée **si absent** le PVC `kafka-data-kafka-poc-0` (RWO, `gp3`, 10 GiB) ; ne le formate ni ne le remplace.
+- Crée ou réutilise `kafbat-ui-auth`, sans changer le login/password.
+- Crée ou réutilise `route/kafka-ui` (edge) et `route/kafka-poc-external` (passthrough). Le hostname Kafka est lu depuis la Route.
+- Crée initialement une CA interne, le serveur PKCS12 avec SAN correspondant à la Route, ainsi que le client PKCS12. Stocke les éléments dans `kafka-poc-ca-signing`, `kafka-poc-external-tls` et `kafka-poc-client-tls`. Si l'identité existe, elle est préservée ; le script peut restaurer un certificat serveur manquant **uniquement avec la CA de signature existante**.
+- Refuse les incohérences TLS au lieu de changer automatiquement la CA ou les certificats clients.
+
+`init.sh` ne démarre pas Kafka et ne crée ni Services ni Deployments. L'installation peut être lancée dans un second temps.
+
+## Installation et PVC
+
+Le StatefulSet `poc/03-statefulset.yaml` référence toujours `volumeClaimTemplates.metadata.name=kafka-data` ; Kubernetes monte le PVC nommé `kafka-data-kafka-poc-0`. La politique de rétention est explicite :
+
+```yaml
+persistentVolumeClaimRetentionPolicy:
+  whenDeleted: Retain
+  whenScaled: Retain
+```
+
+L'installation redémarre Kafka sur le **même PVC** et avec le **même Cluster ID**. Les données, topics et messages sont conservés si le volume n'est pas corrompu ou supprimé. L'accès aux données après reprise dépend également de la cohérence des paramètres KRaft (node ID, log dirs, etc.). Les scripts refusent certains changements structurants sans migration explicite.
+
+## Soft clean (sans perte de données)
 
 ```bash
 oc project midlleware
-bash install-2026-11-26/clean.sh
+bash install-2026-11-26/soft-clean.sh
+# Entrer : CLEAN
 bash install-2026-11-26/install.sh
 ```
 
-`clean.sh` retire le StatefulSet Kafka, les quatre Deployments et les sept Services applicatifs. Il conserve les deux Routes/hostnames, Secrets TLS/KRaft/Kafbat, certificats, PVC et messages Kafka. Confirmation explicite demandée.
+`soft-clean.sh` prévient si `whenDeleted=Delete` et confirme que le PVC existe toujours à la fin. Les Routes conservent leurs hostnames, les Secrets restent valides et les ConfigMaps sont recréées à partir de Git à la prochaine installation. **Ne pas réexécuter init après un simple soft clean.**
 
-## 3. Force clean — DESTRUCTIF, nouvelle identité complète
-
-**À réserver au POC sans données à conserver :** supprime également les deux Routes, les cinq Secrets de la stack Kafka/Kafbat, le Job/Secret de smoke test et le PVC Kafka. Tous les topics/messages et les anciens certificats/identifiants sont perdus. Les anciens JKS exportés doivent être remplacés. **Ne supprime pas le namespace ni les images du registre.**
+## Force clean (destructif)
 
 ```bash
 oc project midlleware
 bash install-2026-11-26/force-clean.sh
-# Entrer exactement : FORCE-CLEAN midlleware
+# Entrer : FORCE-CLEAN midlleware
+bash install-2026-11-26/init.sh
 bash install-2026-11-26/install.sh
 ```
 
-Une exécution non interactive ne passe que si `CONFIRM_FORCE_CLEAN="FORCE-CLEAN midlleware"` est fourni explicitement. `force-clean.sh` supprime uniquement les objets nommés du POC, pas tous les objets du namespace. Si le PVC reste présent (finalizer, problème stockage), le script échoue et il faut résoudre la suppression avant réinstallation.
+Cette opération détruit les topics/messages du POC, les identités TLS et le Cluster ID. Ne pas l'utiliser pour appliquer des changements de configuration ou réinstaller le logiciel. Les anciennes copies JKS exportées seront invalidées par une nouvelle CA.
 
-**Important :** le recyclage de la PVC peut laisser un volume backend selon la `reclaimPolicy` de la StorageClass. `force-clean.sh` ne supprime pas les PV ou ressources de stockage administrées par une autre équipe.
-
-## 4. Export JKS et bootstrap externe
+## Export de certificats
 
 ```bash
-oc project midlleware
 bash install-2026-11-26/export-jks.sh
 ```
 
-Le script lit le Secret `kafka-poc-client-tls` et la Route `kafka-poc-external`, puis crée un dossier privé `kafka-jks-<namespace>-XXXXXXXX/` contenant :
+Le script exporte notamment `client-keystore.jks`, `truststore.jks`, `ca.crt`, `client.crt`, `client.key`, `passwords.txt` et `export-config.properties`. **`client.key` est une clé privée non chiffrée** : protections d'accès et interdiction de commit obligatoires.
 
-- `client-keystore.jks` : certificat + clé privée client ;
-- `truststore.jks` : CA de confiance ;
-- `export-config.properties` et `client-jks.properties` : `bootstrap.servers=<hostname-de-la-Route>:443`, `security.protocol=SSL`, chemins des JKS et mots de passe ;
-- `connection-info.txt` : hostname, port, protocole ;
-- `passwords.txt`, `ca.crt`, `client.crt` (certificat client PEM) et `client.key` (clé privée client PEM non chiffrée).
+## Prérequis et limites
 
-Les fichiers PEM sont extraits de **la même identité client** que les JKS (depuis `client.p12` ou par conversion du JKS existant), sans régénérer de certificats. Le script vérifie que `client.key` correspond à `client.crt` et que `client.crt` est signé par `ca.crt`. **Attention : `client.key` est non chiffrée et doit rester privée.**
-
-Les chemins JKS relatifs doivent être adaptés sur le poste Windows/MuleSoft. Ne pas utiliser l'URL de Kafbat pour Kafka natif.
-
-## Sécurité et limites
-
-- Les certificats serveur/client sont conservés dans les Secrets OpenShift et réutilisés tant qu'ils sont valides ; pas de renouvellement automatique.
-- `kafka-poc-ca-signing` contient la clé privée de la CA. Restreindre l'accès aux Secrets et prévoir une sauvegarde indépendante du cluster.
-- Ne jamais committer les fichiers JKS/PKCS12, clés privées, `passwords.txt` et `export-config.properties` générés. Les répertoires d'exports sont ignorés par Git.
-- POC mono-broker, sans HA ni PKI de production. Les scripts sont vérifiés statiquement dans le dépôt, **mais pas exécutés sur ton cluster**.
+ImageStreams Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3` déjà présents ; `gp3` disponible ; droits namespace et outils CLI `oc`, `openssl`, `python3`, `base64`, `sha256sum`, `sed`, `keytool` (facultatif dans init). Kafka reste un POC mono-broker/controller, listener interne PLAINTEXT, listener externe TLS/mTLS sur Route passthrough/SNI 443. **La nouvelle procédure doit être validée sur un cluster de test avant d'être appliquée à des données importantes.**
