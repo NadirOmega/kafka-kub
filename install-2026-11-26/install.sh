@@ -88,8 +88,8 @@ p=pathlib.Path(sys.argv[1])
 s=p.read_text()
 s,n=re.subn(r'(?m)^([ \t]*image: )\S+([ \t]*)$',lambda m:m.group(1)+sys.argv[2]+m.group(2),s)
 if n!=1: raise SystemExit("ERROR: unexpected image line")
-if "    spec:\\n" not in s: raise SystemExit("Missing Pod template spec")
-s=s.replace("    spec:\\n", '      annotations:\\n        kafka-poc/config-hash: "'+sys.argv[3]+'"\\n    spec:\\n',1)
+if "    spec:\n" not in s: raise SystemExit("Missing Pod template spec")
+s=s.replace("    spec:\n", '      annotations:\n        kafka-poc/config-hash: "'+sys.argv[3]+'"\n    spec:\n',1)
 p.write_text(s)
 PY
   oc apply -n "$NS" -f "$file" >/dev/null
