@@ -27,44 +27,9 @@ spec:
           ports:
             - name: http
               containerPort: 8083
-          env:
-            - name: CONNECT_BOOTSTRAP_SERVERS
-              value: kafka-poc-bootstrap:9092
-            - name: CONNECT_GROUP_ID
-              value: kafka-connect-poc
-            - name: CONNECT_CONFIG_STORAGE_TOPIC
-              value: kafka-connect-poc-configs
-            - name: CONNECT_OFFSET_STORAGE_TOPIC
-              value: kafka-connect-poc-offsets
-            - name: CONNECT_STATUS_STORAGE_TOPIC
-              value: kafka-connect-poc-status
-            - name: CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR
-              value: "1"
-            - name: CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR
-              value: "1"
-            - name: CONNECT_STATUS_STORAGE_REPLICATION_FACTOR
-              value: "1"
-            - name: CONNECT_OFFSET_STORAGE_PARTITIONS
-              value: "3"
-            - name: CONNECT_STATUS_STORAGE_PARTITIONS
-              value: "3"
-            - name: CONNECT_KEY_CONVERTER
-              value: org.apache.kafka.connect.json.JsonConverter
-            - name: CONNECT_VALUE_CONVERTER
-              value: org.apache.kafka.connect.json.JsonConverter
-            - name: CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE
-              value: "false"
-            - name: CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE
-              value: "false"
-            - name: CONNECT_REST_PORT
-              value: "8083"
-            # Ensure REST binds to the Pod IP, not only to loopback.
-            - name: CONNECT_LISTENERS
-              value: "http://0.0.0.0:8083"
-            - name: CONNECT_REST_ADVERTISED_HOST_NAME
-              value: kafka-connect
-            - name: CONNECT_PLUGIN_PATH
-              value: /usr/share/java
+          envFrom:
+            - configMapRef:
+                name: kafka-connect-config
           # Connect may initialise its internal Kafka topics before REST binds.
           # Probe startup only after a grace period; no liveness restart loop.
           startupProbe:
