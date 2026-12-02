@@ -89,3 +89,12 @@ Le script exporte notamment `client-keystore.jks`, `truststore.jks`, `ca.crt`, `
 ## Prérequis et limites
 
 ImageStreams Confluent `8.4.0-1-ubi9` et Kafbat `a0aaba3` déjà présents ; `gp3` disponible ; droits namespace et outils CLI `oc`, `openssl`, `python3`, `base64`, `sha256sum`, `sed`, `keytool` (facultatif dans init). Kafka reste un POC mono-broker/controller, listener interne PLAINTEXT, listener externe TLS/mTLS sur Route passthrough/SNI 443. **La nouvelle procédure doit être validée sur un cluster de test avant d'être appliquée à des données importantes.**
+
+## Garde-fous images et TLS (audit du 2 décembre 2026)
+
+- **Images :** `install.sh` lit désormais la référence souhaitée depuis le `image:` du YAML Git de chaque composant, **et non depuis le workload déjà déployé**. Modifier un tag ou un digest dans le manifest puis relancer `install.sh` applique ce changement.
+- **Kafka mono-broker :** lorsque l'image déclarée pour `sts/kafka-poc` diffère de celle actuellement déployée, une confirmation `UPDATE-KAFKA-IMAGE` est requise. En CI non interactive, utiliser `CONFIRM_KAFKA_IMAGE_UPDATE=YES` uniquement après validation de la montée de version et de la sauvegarde. Aucun changement de version n'est effectué par simple découverte d'un nouveau tag ImageStream.
+- **Identités TLS :** `init.sh` vérifie, **avant toute modification**, si `sts/kafka-poc` ou `pvc/kafka-data-kafka-poc-0` existe. Si oui, tout Secret manquant parmi `kafka-poc-cluster-id`, `kafka-poc-external-tls` et `kafka-poc-client-tls` provoque un arrêt, sans création d'une nouvelle CA. Il n'interroge plus `KAFKA_LISTENERS` dans les variables du Pod (cette configuration appartient à `kafka-config`).
+- **Première initialisation :** `init.sh` crée le PVC **après** avoir préparé et vérifié la configuration TLS. En cas d'interruption avant la création du PVC, il peut reprendre les étapes manquantes sans réinitialiser un volume existant.
+
+La protection TLS est volontairement stricte : si un ancien PVC existe mais que des Secrets TLS manquent, il faut restaurer les identités d'origine depuis une sauvegarde ou effectuer une remise à zéro **explicitement destructrice** du POC. Les images Confluent en version/tag mutable doivent être figées par digest dans Git pour garantir une reproductibilité stricte.
