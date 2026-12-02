@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafbat-config
+  namespace: midlleware
+data:
+  SERVER_PORT: "8080"
+  KAFKA_CLUSTERS_0_NAME: "kafka-poc"
+  KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka-poc-bootstrap:9092"
+  KAFKA_CLUSTERS_0_SCHEMAREGISTRY: "http://schema-registry:8081"
+  KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: "connect-poc"
+  KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: "http://kafka-connect:8083"
+  AUTH_TYPE: "LOGIN_FORM"
+  DYNAMIC_CONFIG_ENABLED: "false"
