@@ -27,17 +27,9 @@ spec:
           ports:
             - name: http
               containerPort: 8081
-          env:
-            - name: SCHEMA_REGISTRY_HOST_NAME
-              value: schema-registry
-            - name: SCHEMA_REGISTRY_LISTENERS
-              value: http://0.0.0.0:8081
-            - name: SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS
-              value: PLAINTEXT://kafka-poc-bootstrap:9092
-            - name: SCHEMA_REGISTRY_KAFKASTORE_TOPIC
-              value: _schemas
-            - name: SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR
-              value: "1"
+          envFrom:
+            - configMapRef:
+                name: schema-registry-config
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
           # Functional API checks are performed by bootstrap/90-tests.sh.
