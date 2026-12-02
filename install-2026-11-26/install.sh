@@ -62,20 +62,40 @@ ensure(){
   oc apply -n "$NS" -f "$file" >/dev/null
   info "APPLY $resource from manifest $id"
 }
+# The Git-tracked manifest is the only source of the desired image.
+# Do not reuse the image running in the cluster; that would prevent upgrades.
 image_for(){
-  local image="$1" tag="$2" workload="$3" sha ns
-  if exists "$workload"; then
-    oc get "$workload" -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}'
-    return
+  local image="$1" tag="$2" workload="$3" id file
+  case "$workload" in
+    sts/kafka-poc) id=ktls ;;
+    deployment/schema-registry) id=sr ;;
+    deployment/kafka-connect) id=kc ;;
+    deployment/kafka-rest) id=rp ;;
+    deployment/kafka-ui) id=ui ;;
+    *) die "Unrecognized workload for image resolution: $workload" ;;
+  esac
+  file="$(render "$id")"
+  python3 - "$file" <<'PY'
+import re,sys
+s=open(sys.argv[1]).read()
+images=re.findall(r'(?m)^\s+image:\s+(\S+)\s*$',s)
+if len(images)!=1 or images[0].startswith(('EXTERNAL_', '<')):
+    raise SystemExit("ERROR: manifest must contain exactly one valid container image")
+print(images[0])
+PY
+}
+approve_kafka_image_change(){
+  local current="$1" desired="$2" expected
+  [[ -z "$current" || "$current" == "$desired" ]] && return 0
+  echo "WARNING: Kafka broker image change (rolling restart / downtime on single broker)" >&2
+  echo "Current: $current" >&2
+  echo "Desired (Git): $desired" >&2
+  [[ "${CONFIRM_KAFKA_IMAGE_UPDATE:-}" == YES ]] && return 0
+  if [[ ! -t 0 ]]; then
+    die "Kafka image change not approved. Set CONFIRM_KAFKA_IMAGE_UPDATE=YES after review."
   fi
-  for ns in "$NS" "$SOURCE_NS"; do
-    sha="$(oc get "istag/$image:$tag" -n "$ns" -o jsonpath='{.image.metadata.name}' 2>/dev/null || true)"
-    if [[ "$sha" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-      printf '%s/%s/%s@%s' "$REG" "$ns" "$image" "$sha"
-      return
-    fi
-  done
-  die "Missing ImageStreamTag $image:$tag. Import the image before installation."
+  read -r -p "Type UPDATE-KAFKA-IMAGE to approve broker image change: " expected
+  [[ "$expected" == UPDATE-KAFKA-IMAGE ]] || die "Kafka image change cancelled"
 }
 apply_podspec(){
   local resource="$1" id="$2" image="$3" config_hash="$4" file
@@ -135,6 +155,10 @@ ensure svc/kafka-poc-headless head
 require svc/kafka-poc-bootstrap
 ensure svc/kafka-poc-external extsvc
 IMAGE="$(image_for cp-kafka 8.4.0-1-ubi9 sts/kafka-poc)"
+if exists sts/kafka-poc; then
+  CURRENT_IMAGE="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  approve_kafka_image_change "$CURRENT_IMAGE" "$IMAGE"
+fi
 apply_podspec sts/kafka-poc ktls "$IMAGE" "$KCFG_HASH"
 oc rollout status sts/kafka-poc -n "$NS" --timeout=300s
 
