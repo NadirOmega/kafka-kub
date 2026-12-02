@@ -59,7 +59,7 @@ Les paramètres `KAFKA_NODE_ID`, `KAFKA_PROCESS_ROLES`, `KAFKA_LOG_DIRS`, les no
 
 ## Version 1.0 historique
 
-L'état précédent au commit `8dd497cb45c44b4034bea7fa260b4813afa528be` est sauvegardé sur la branche [release-1.0-snapshot](../../tree/release-1.0-snapshot). La création du **tag Git `1.0`** n'est pas prise en charge par la connexion GitHub utilisée ici. Pour créer le véritable tag sur cet état sauvegardé :
+L'état précédent au commit `8dd497cb45c44b4034bea7fa260b4813afa528be` est sauvegardé sur la branche [release-1.0-snapshot](https://github.com/NadirOmega/kafka-kub/tree/release-1.0-snapshot). La création du **tag Git `1.0`** n'est pas prise en charge par la connexion GitHub utilisée ici. Pour créer le véritable tag sur cet état sauvegardé :
 
 ```bash
 git fetch origin
