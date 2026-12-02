@@ -29,6 +29,10 @@ for name in kafka-ui kafka-rest kafka-connect schema-registry; do
   oc delete deployment "$name" -n "$NS" --ignore-not-found --wait=true
 done
 oc delete statefulset kafka-poc -n "$NS" --ignore-not-found --wait=true
+# Wait for the broker Pod to release the RWO volume before a reinstall.
+if oc get pod kafka-poc-0 -n "$NS" >/dev/null 2>&1; then
+  oc wait --for=delete pod/kafka-poc-0 -n "$NS" --timeout=180s
+fi
 
 # Services are stateless and will be recreated by install.sh.
 # Keep both Routes, which retain their OpenShift hostnames.
