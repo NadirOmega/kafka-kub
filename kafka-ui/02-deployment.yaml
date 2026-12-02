@@ -23,21 +23,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: kafbat-config
           env:
-            - name: SERVER_PORT
-              value: "8080"
-            - name: KAFKA_CLUSTERS_0_NAME
-              value: kafka-poc
-            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
-              value: kafka-poc-bootstrap:9092
-            - name: KAFKA_CLUSTERS_0_SCHEMAREGISTRY
-              value: http://schema-registry:8081
-            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME
-              value: connect-poc
-            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS
-              value: http://kafka-connect:8083
-            - name: AUTH_TYPE
-              value: LOGIN_FORM
             - name: SPRING_SECURITY_USER_NAME
               valueFrom:
                 secretKeyRef:
@@ -48,8 +37,6 @@ spec:
                 secretKeyRef:
                   name: kafbat-ui-auth
                   key: password
-            - name: DYNAMIC_CONFIG_ENABLED
-              value: "false"
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
           # Functional API checks are performed by bootstrap/90-tests.sh.
