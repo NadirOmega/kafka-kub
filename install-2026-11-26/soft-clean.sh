@@ -10,6 +10,10 @@ echo "Namespace: $NS"
 echo "DELETE: Kafka StatefulSet, 4 Deployments, 7 Services and 5 application ConfigMaps"
 echo "KEEP: Routes, Secrets, TLS certificates, Kafka Cluster ID, PVC/data and images"
 
+# Record the exact PVC identity before deleting anything. Its UID must remain unchanged.
+PVC_UID="$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.metadata.uid}')"
+[[ -n "$PVC_UID" ]] || { echo "ERROR: Kafka PVC missing; refusing soft-clean" >&2; exit 1; }
+
 # Check the PVC retention policy BEFORE deleting anything.
 if oc get sts kafka-poc -n "$NS" >/dev/null 2>&1; then
   retention="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy.whenDeleted}')"
@@ -44,9 +48,15 @@ done
 oc delete configmap kafka-config kafka-connect-config schema-registry-config kafka-rest-config kafbat-config \
   -n "$NS" --ignore-not-found --wait=true
 
-# Never treat a missing Kafka PVC as a successful soft-clean.
-oc get pvc kafka-data-kafka-poc-0 -n "$NS" >/dev/null || {
-  echo "ERROR: Kafka PVC is missing after soft-clean; investigate before any reinstall." >&2
+# Validate that the SAME PVC survived and is not being deleted.
+AFTER_UID="$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.metadata.uid}')"
+[[ "$AFTER_UID" == "$PVC_UID" ]] || {
+  echo "ERROR: Kafka PVC identity changed or was removed during soft-clean!" >&2
+  exit 1
+}
+DELETING="$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.metadata.deletionTimestamp}')"
+[[ -z "$DELETING" ]] || {
+  echo "ERROR: retained Kafka PVC is marked for deletion; do not reinstall." >&2
   exit 1
 }
 echo "SOFT_CLEAN_OK: workloads, Services and application ConfigMaps deleted."
