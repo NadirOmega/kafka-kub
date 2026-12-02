@@ -25,6 +25,8 @@ PERMANENTLY DELETE:
            kafka-poc-client-tls, kafka-poc-ca-signing,
            kafbat-ui-auth, kafka-external-smoke-client
   Job: kafka-external-smoke
+  ConfigMaps: kafka-config, kafka-connect-config, schema-registry-config,
+              kafka-rest-config, kafbat-config
   PVC: kafka-data-kafka-poc-0 — ALL KAFKA TOPICS AND DATA
 
 KEEP: OpenShift namespace, ImageStreams/images, permissions,
@@ -62,6 +64,10 @@ oc delete service kafka-poc-bootstrap kafka-poc-headless kafka-poc-external \
   kafka-connect schema-registry kafka-rest kafka-ui \
   -n "$NS" --ignore-not-found --wait=true
 
+echo "Deleting application ConfigMaps..."
+oc delete configmap kafka-config kafka-connect-config schema-registry-config \
+  kafka-rest-config kafbat-config -n "$NS" --ignore-not-found --wait=true
+
 echo "Deleting Kafka and Kafbat Secrets (including all TLS identities)..."
 oc delete secret kafka-poc-cluster-id kafka-poc-external-tls kafka-poc-client-tls \
   kafka-poc-ca-signing kafbat-ui-auth kafka-external-smoke-client \
@@ -78,4 +84,4 @@ fi
 
 echo "FORCE_CLEAN_OK: Kafka POC resources, Routes, credentials and data removed from $NS"
 echo "The namespace and existing registry images were not touched."
-echo "Reinstall with: bash install-2026-11-26/install.sh"
+echo "Reinitialize: bash install-2026-11-26/init.sh; then bash install-2026-11-26/install.sh"
