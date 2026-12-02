@@ -6,6 +6,9 @@ metadata:
   name: kafka-poc
   namespace: midlleware
 spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
   serviceName: kafka-poc-headless
   replicas: 1
   selector:
