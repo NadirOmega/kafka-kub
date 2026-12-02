@@ -1,3 +1,5 @@
+# Template only: install-2026-11-26/install.sh injects the Route hostname, namespace and resolved image before oc apply.
+# POC: extra TLS listener is protected by required mTLS client certificates.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -24,42 +26,22 @@ spec:
               containerPort: 9092
             - name: controller
               containerPort: 9093
+            - name: kafka-tls
+              containerPort: 9094
+          envFrom:
+            - configMapRef:
+                name: kafka-config
           env:
             - name: CLUSTER_ID
               valueFrom:
                 secretKeyRef:
                   name: kafka-poc-cluster-id
                   key: CLUSTER_ID
-            - name: KAFKA_NODE_ID
-              value: "1"
-            - name: KAFKA_PROCESS_ROLES
-              value: "broker,controller"
-            - name: KAFKA_LISTENERS
-              value: "INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
-            - name: KAFKA_ADVERTISED_LISTENERS
-              value: "INTERNAL://kafka-poc-0.kafka-poc-headless.midlleware.svc:9092"
-            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
-              value: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"
-            - name: KAFKA_INTER_BROKER_LISTENER_NAME
-              value: "INTERNAL"
-            - name: KAFKA_CONTROLLER_LISTENER_NAMES
-              value: "CONTROLLER"
-            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@kafka-poc-0.kafka-poc-headless.midlleware.svc:9093"
-            # Separate Kafka logs from the filesystem root (ext4 lost+found).
-            # Kafka storage formatter creates this directory on the existing PVC.
-            - name: KAFKA_LOG_DIRS
-              value: "/var/lib/kafka/data/kafka-logs"
-            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
-              value: "1"
-            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
-              value: "1"
-            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
-              value: "1"
-            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
-              value: "1"
-            - name: KAFKA_MIN_INSYNC_REPLICAS
-              value: "1"
+            - name: KAFKA_LISTENER_NAME_EXTERNAL_SSL_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-poc-external-tls
+                  key: keystore-password
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
           # Functional API checks are performed by bootstrap/90-tests.sh.
@@ -85,6 +67,13 @@ spec:
           volumeMounts:
             - name: kafka-data
               mountPath: /var/lib/kafka/data
+            - name: external-tls
+              mountPath: /etc/kafka/external-tls
+              readOnly: true
+      volumes:
+        - name: external-tls
+          secret:
+            secretName: kafka-poc-external-tls
   volumeClaimTemplates:
     - metadata:
         name: kafka-data
