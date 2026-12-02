@@ -222,8 +222,12 @@ openssl x509 -in "$TMP/active-server.crt" -noout -checkend 0 >/dev/null || die "
 if ! exists secret/kafka-poc-client-tls; then
   info "WARNING: client Secret missing. Restore original client keys (not derivable from server Secret)."
 fi
-for resource in secret/kafka-poc-cluster-id secret/kafbat-ui-auth secret/kafka-poc-external-tls secret/kafka-poc-client-tls secret/kafka-poc-ca-signing route/kafka-ui route/kafka-poc-external pvc/kafka-data-kafka-poc-0; do
+for resource in secret/kafka-poc-cluster-id secret/kafbat-ui-auth secret/kafka-poc-external-tls secret/kafka-poc-client-tls route/kafka-ui route/kafka-poc-external pvc/kafka-data-kafka-poc-0; do
   exists "$resource" || die "Missing prerequisite: $resource"
 done
+if ! exists secret/kafka-poc-ca-signing; then
+  info "WARNING: original CA signing key not stored in kafka-poc-ca-signing."
+  info "Existing server and client TLS Secrets are preserved; future certificate renewal requires CA recovery or explicit rotation."
+fi
 info "INIT_OK: persistent PVC, identities, TLS and Routes are ready"
 echo "Now run: bash install-2026-11-26/install.sh"
