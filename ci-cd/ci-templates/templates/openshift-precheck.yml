@@ -1,0 +1,20 @@
+.openshift-precheck:
+  tags: [openshift-test]
+  image: $OPENSHIFT_CI_IMAGE
+  script:
+    - |
+      set -eu
+      : "${OPENSHIFT_API:?}" "${OPENSHIFT_TOKEN:?}" "${OPENSHIFT_CA:?}" "${OPENSHIFT_NAMESPACE:?}"
+      export KUBECONFIG="$(mktemp)"
+      trap 'rm -f "$KUBECONFIG"' EXIT
+      oc login "$OPENSHIFT_API" --token="$OPENSHIFT_TOKEN" --certificate-authority="$OPENSHIFT_CA" -n "$OPENSHIFT_NAMESPACE"
+      test "$(oc project -q)" = "$OPENSHIFT_NAMESPACE"
+      oc whoami
+      for resource in ${OPENSHIFT_REQUIRED_RESOURCES:-}; do
+        for verb in get create patch; do
+          oc auth can-i "$verb" "$resource" -n "$OPENSHIFT_NAMESPACE" | grep -qx yes
+        done
+      done
+      for resource in ${OPENSHIFT_ROLLOUT_RESOURCES:-}; do
+        oc auth can-i watch "$resource" -n "$OPENSHIFT_NAMESPACE" | grep -qx yes
+      done

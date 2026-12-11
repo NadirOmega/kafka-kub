@@ -1,0 +1,35 @@
+# Copy to root of Kafka infrastructure repository. Adapt include project and pin ref.
+include:
+  - project: 'YOUR_GROUP/ci-templates'
+    ref: main
+    file:
+      - '/templates/openshift-precheck.yml'
+      - '/templates/openshift-dry-run.yml'
+      - '/templates/openshift-deploy.yml'
+stages: [precheck, dry-run, deploy]
+variables:
+  OPENSHIFT_REQUIRED_RESOURCES: 'configmaps services statefulsets.apps deployments.apps persistentvolumeclaims routes.route.openshift.io secrets'
+  OPENSHIFT_ROLLOUT_RESOURCES: 'statefulsets.apps deployments.apps'
+  DRY_RUN_SCRIPT: ci/dry-run.sh
+  DEPLOY_SCRIPT: ci/deploy-component.sh
+precheck:
+  stage: precheck
+  extends: .openshift-precheck
+  script:
+    - !reference [.openshift-precheck, script]
+    - oc auth can-i get storageclasses.storage.k8s.io | grep -qx yes
+dry-run:
+  stage: dry-run
+  extends: .openshift-dry-run
+init-kafka:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: init
+deploy-kafka:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: kafka

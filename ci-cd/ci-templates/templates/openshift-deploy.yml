@@ -1,0 +1,15 @@
+.openshift-deploy:
+  tags: [openshift-test]
+  image: $OPENSHIFT_CI_IMAGE
+  when: manual
+  allow_failure: true
+  resource_group: $OPENSHIFT_NAMESPACE
+  script:
+    - |
+      set -eu
+      : "${OPENSHIFT_API:?}" "${OPENSHIFT_TOKEN:?}" "${OPENSHIFT_CA:?}" "${OPENSHIFT_NAMESPACE:?}"
+      export KUBECONFIG="$(mktemp)"
+      trap 'rm -f "$KUBECONFIG"' EXIT
+      oc login "$OPENSHIFT_API" --token="$OPENSHIFT_TOKEN" --certificate-authority="$OPENSHIFT_CA" -n "$OPENSHIFT_NAMESPACE"
+      test "$(oc project -q)" = "$OPENSHIFT_NAMESPACE"
+      bash "$DEPLOY_SCRIPT" "${COMPONENT:-}"
