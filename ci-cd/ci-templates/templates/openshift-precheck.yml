@@ -10,11 +10,17 @@
       oc login "$OPENSHIFT_API" --token="$OPENSHIFT_TOKEN" --certificate-authority="$OPENSHIFT_CA" -n "$OPENSHIFT_NAMESPACE"
       test "$(oc project -q)" = "$OPENSHIFT_NAMESPACE"
       oc whoami
+      oc get pods -n "$OPENSHIFT_NAMESPACE" --request-timeout=15s -o name >/dev/null
+      if [ -n "${OPENSHIFT_STORAGECLASS_CHECK:-}" ]; then
+        oc get storageclass "$OPENSHIFT_STORAGECLASS_CHECK" -o name
+      fi
       for resource in ${OPENSHIFT_REQUIRED_RESOURCES:-}; do
         for verb in get create patch; do
           oc auth can-i "$verb" "$resource" -n "$OPENSHIFT_NAMESPACE" | grep -qx yes
         done
       done
       for resource in ${OPENSHIFT_ROLLOUT_RESOURCES:-}; do
-        oc auth can-i watch "$resource" -n "$OPENSHIFT_NAMESPACE" | grep -qx yes
+        for verb in list watch; do
+          oc auth can-i "$verb" "$resource" -n "$OPENSHIFT_NAMESPACE" | grep -qx yes
+        done
       done

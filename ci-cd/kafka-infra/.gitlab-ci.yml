@@ -1,6 +1,6 @@
 # Copy to root of Kafka infrastructure repository. Adapt include project and pin ref.
 include:
-  - project: 'YOUR_GROUP/ci-templates'
+  - project: 'kafka/kafka-ci-templates'
     ref: main
     file:
       - '/templates/openshift-precheck.yml'
@@ -15,9 +15,8 @@ variables:
 precheck:
   stage: precheck
   extends: .openshift-precheck
-  script:
-    - !reference [.openshift-precheck, script]
-    - oc auth can-i get storageclasses.storage.k8s.io | grep -qx yes
+  variables:
+    OPENSHIFT_STORAGECLASS_CHECK: gp3
 dry-run:
   stage: dry-run
   extends: .openshift-dry-run

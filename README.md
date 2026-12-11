@@ -87,3 +87,7 @@ La protection TLS est volontairement stricte : si un ancien PVC existe mais que 
 ## Plugins Kafka Connect persistants
 
 `install.sh` crée le PVC `kafka-connect-plugins` (gp3, 5 GiB, RWO). Le Deployment monte `/opt/kafka/plugins` et la ConfigMap ajoute ce chemin à `CONNECT_PLUGIN_PATH`. Le soft-clean conserve ce PVC, le force-clean le supprime. Voir [Kafka Connect](kafka-connect/README.md) pour le transfert des JAR sans tar et le redémarrage ciblé.
+
+## CI/CD
+
+Voir [CI/CD GitLab](ci-cd/README.md). Pour un déploiement local ciblé, utiliser `bash install-2026-11-26/install.sh kafka` (ou `schema-registry`, `kafka-connect`, `kafka-rest`, `kafbat`). Sans argument, installation globale. Le mode `dry-run` ne persiste aucune ressource.

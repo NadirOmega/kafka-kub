@@ -47,7 +47,7 @@ spec:
                   key: keystore-password
           # Startup and readiness check the container listener, not HTTP APIs.
           # This avoids false errors from authenticated endpoints during startup.
-          # Functional API checks are performed by bootstrap/90-tests.sh.
+          # Functional API checks are separate from rollout readiness.
           startupProbe:
             tcpSocket:
               port: kafka

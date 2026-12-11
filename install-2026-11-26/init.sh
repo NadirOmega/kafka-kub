@@ -14,7 +14,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 info(){ printf '\n==> %s\n' "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
-exists(){ oc get "$1" -n "$NS" -o name >/dev/null 2>&1; }
+exists(){ local result; result="$(oc get "$1" -n "$NS" --ignore-not-found -o name)" || { echo "Cannot read $1" >&2; exit 1; }; [[ -n "$result" ]]; }
 route_apply(){
   local path="$1" resource="$2" file="$TMP/route.yaml"
   if exists "$resource"; then info "REUSE $resource"; return; fi

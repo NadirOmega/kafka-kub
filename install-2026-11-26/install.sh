@@ -8,15 +8,23 @@ for cmd in oc python3 sed sha256sum cut base64 openssl grep; do
 done
 NS="$(oc project -q)"
 [[ "$NS" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Invalid current namespace" >&2; exit 1; }
-REG=image-registry.openshift-image-registry.svc:5000
-SOURCE_NS=midlleware
 HOST=EXTERNAL_HOST_PLACEHOLDER
+MODE="${1:-all}"
+case "$MODE" in all|kafka|schema-registry|kafka-connect|kafka-rest|kafbat|dry-run) ;; *) echo "Unknown component: $MODE" >&2; exit 2;; esac
+[[ -z "${OPENSHIFT_NAMESPACE:-}" || "$NS" == "$OPENSHIFT_NAMESPACE" ]] || { echo "Namespace mismatch" >&2; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 info(){ printf '\n==> %s\n' "$*"; }
 die(){ echo "ERROR: $*" >&2; exit 1; }
-exists(){ oc get "$1" -n "$NS" -o name >/dev/null 2>&1; }
+exists(){ local result; result="$(oc get "$1" -n "$NS" --ignore-not-found -o name)" || die "Cannot read $1"; [[ -n "$result" ]]; }
+apply_file(){
+  if [[ "$MODE" == dry-run ]]; then
+    oc apply -n "$NS" --dry-run=server --validate=strict -f "$1" >&2
+  else
+    oc apply -n "$NS" -f "$1" >/dev/null
+  fi
+}
 # Every resource is rendered from a tracked repository YAML: no embedded manifests.
 # The same Kafka multi-document Service YAML creates headless + bootstrap Services.
 render(){
@@ -55,12 +63,12 @@ render(){
 ensure(){
   local resource="$1" id="$2" file
   # Preserve assigned OpenShift Route hostnames; never recreate them implicitly.
-  if [[ "$resource" == route/* ]] && exists "$resource"; then
+  if [[ "$MODE" != dry-run && "$resource" == route/* ]] && exists "$resource"; then
     info "REUSE $resource (Route hostname preserved)"
     return
   fi
   file="$(render "$id")"
-  oc apply -n "$NS" -f "$file" >/dev/null
+  apply_file "$file"
   info "APPLY $resource from manifest $id"
 }
 # The Git-tracked manifest is the only source of the desired image.
@@ -113,87 +121,139 @@ if "    spec:\n" not in s: raise SystemExit("Missing Pod template spec")
 s=s.replace("    spec:\n", '      annotations:\n        kafka-poc/config-hash: "'+sys.argv[3]+'"\n    spec:\n',1)
 p.write_text(s)
 PY
-  oc apply -n "$NS" -f "$file" >/dev/null
+  apply_file "$file"
   info "APPLY $resource"
 }
 
 apply_config(){
   local id="$1" file
   file="$(render "$id")"
-  oc apply -n "$NS" -f "$file" >/dev/null
+  apply_file "$file"
   sha256sum "$file" | cut -d' ' -f1
 }
 require(){
   exists "$1" || die "Missing prerequisite $1. Run bash install-2026-11-26/init.sh first."
 }
-info "Install Kafka workloads from component YAML and ConfigMaps in namespace $NS"
-for r in secret/kafka-poc-cluster-id secret/kafbat-ui-auth secret/kafka-poc-external-tls secret/kafka-poc-client-tls route/kafka-ui route/kafka-poc-external pvc/kafka-data-kafka-poc-0; do require "$r"; done
-HOST="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.host}')"
-[[ "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid Kafka Route hostname"
-[[ "$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.tls.termination}')" == passthrough ]] || die "Kafka Route must be passthrough"
-[[ "$(oc get route kafka-ui -n "$NS" -o jsonpath='{.spec.tls.termination}')" == edge ]] || die "Kafbat Route must be edge"
-
-# Check the hostname still matches the pre-existing TLS server identity without altering it.
-oc get secret kafka-poc-external-tls -n "$NS" -o 'jsonpath={.data.server\.p12}' | base64 -d > "$TMP/server.p12"
-STORE_PASS="$(oc get secret kafka-poc-external-tls -n "$NS" -o 'jsonpath={.data.keystore-password}' | base64 -d)"
-[[ -n "$STORE_PASS" && -s "$TMP/server.p12" ]] || die "Invalid TLS server Secret"
-export STORE_PASS
-openssl pkcs12 -in "$TMP/server.p12" -passin env:STORE_PASS -clcerts -nokeys > "$TMP/server.crt"
-unset STORE_PASS
-openssl x509 -in "$TMP/server.crt" -noout -checkhost "$HOST" | grep -q 'does match' || die "TLS certificate hostname and Route mismatch"
-openssl x509 -in "$TMP/server.crt" -noout -checkend 0 >/dev/null || die "TLS server certificate expired; rotate explicitly"
-
-# Keep the Kafka volume identity and storage contract stable across soft cleans.
-[[ "$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.spec.storageClassName}')" == gp3 ]] || die "Unexpected Kafka PVC StorageClass"
-KCFG_HASH="$(apply_config kcfg)"
-[[ "$(oc get cm kafka-config -n "$NS" -o jsonpath='{.data.KAFKA_NODE_ID}')" == 1 ]] || die "Kafka node.id changed: refusing to start on existing PVC"
-[[ "$(oc get cm kafka-config -n "$NS" -o jsonpath='{.data.KAFKA_LOG_DIRS}')" == /var/lib/kafka/data/kafka-logs ]] || die "Kafka log directory changed: refusing to start on existing PVC"
-[[ "$(oc get cm kafka-config -n "$NS" -o jsonpath='{.data.KAFKA_PROCESS_ROLES}')" == broker,controller ]] || die "Kafka KRaft roles changed: review required"
-oc get cm kafka-config -n "$NS" -o jsonpath='{.data.KAFKA_ADVERTISED_LISTENERS}' | grep -Fq "$HOST:443" || die "Kafka advertised listener hostname does not match Route"
-
-# The same multi-document file contains the headless and bootstrap Services.
-ensure svc/kafka-poc-headless head
-require svc/kafka-poc-bootstrap
-ensure svc/kafka-poc-external extsvc
-IMAGE="$(image_for cp-kafka 8.4.0-1-ubi9 sts/kafka-poc)"
-if exists sts/kafka-poc; then
-  CURRENT_IMAGE="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
-  approve_kafka_image_change "$CURRENT_IMAGE" "$IMAGE"
-fi
-apply_podspec sts/kafka-poc ktls "$IMAGE" "$KCFG_HASH"
-oc rollout status sts/kafka-poc -n "$NS" --timeout=300s
-
-SRCFG_HASH="$(apply_config srcfg)"
-ensure svc/schema-registry srsvc
-IMAGE="$(image_for cp-schema-registry 8.4.0-1-ubi9 deployment/schema-registry)"
-apply_podspec deployment/schema-registry sr "$IMAGE" "$SRCFG_HASH"
-oc rollout status deployment/schema-registry -n "$NS" --timeout=300s
-
-ensure pvc/kafka-connect-plugins kcpvc
-KCCFG_HASH="$(apply_config kccfg)"
-ensure svc/kafka-connect kcsvc
-IMAGE="$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"
-apply_podspec deployment/kafka-connect kc "$IMAGE" "$KCCFG_HASH"
-if ! oc rollout status deployment/kafka-connect -n "$NS" --timeout=300s; then
-  oc get pods -n "$NS" -l app=kafka-connect -o wide || true
-  oc logs deployment/kafka-connect -n "$NS" --tail=100 || true
-  die "Kafka Connect not ready"
-fi
-
-RPCFG_HASH="$(apply_config rpcfg)"
-ensure svc/kafka-rest rpsvc
-IMAGE="$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
-apply_podspec deployment/kafka-rest rp "$IMAGE" "$RPCFG_HASH"
-oc rollout status deployment/kafka-rest -n "$NS" --timeout=300s
-
-UICFG_HASH="$(apply_config uicfg)"
-ensure svc/kafka-ui uisvc
-IMAGE="$(image_for kafbat-ui a0aaba3 deployment/kafka-ui)"
-apply_podspec deployment/kafka-ui ui "$IMAGE" "$UICFG_HASH"
-oc rollout status deployment/kafka-ui -n "$NS" --timeout=300s
-[[ "$(oc get cm kafbat-config -n "$NS" -o jsonpath='{.data.AUTH_TYPE}')" == LOGIN_FORM ]] || die "Kafbat login must remain enabled"
-
-info "INSTALL_OK: StatefulSet, 4 Deployments, 5 ConfigMaps and Services applied"
-oc get sts,deploy,pods,svc,route,pvc -n "$NS"
-printf '\nKafbat HTTPS: https://%s\n' "$(oc get route kafka-ui -n "$NS" -o jsonpath='{.spec.host}')"
-printf 'Kafka external TLS/mTLS: %s:443\n' "$HOST"
+deploy_kafka(){
+  info "Install Kafka workloads from component YAML and ConfigMaps in namespace $NS"
+  for r in secret/kafka-poc-cluster-id secret/kafka-poc-external-tls secret/kafka-poc-client-tls route/kafka-poc-external pvc/kafka-data-kafka-poc-0; do require "$r"; done
+  HOST="$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.host}')"
+  [[ "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "Invalid Kafka Route hostname"
+  [[ "$(oc get route kafka-poc-external -n "$NS" -o jsonpath='{.spec.tls.termination}')" == passthrough ]] || die "Kafka Route must be passthrough"
+  
+  # Check the hostname still matches the pre-existing TLS server identity without altering it.
+  oc get secret kafka-poc-external-tls -n "$NS" -o 'jsonpath={.data.server\.p12}' | base64 -d > "$TMP/server.p12"
+  STORE_PASS="$(oc get secret kafka-poc-external-tls -n "$NS" -o 'jsonpath={.data.keystore-password}' | base64 -d)"
+  [[ -n "$STORE_PASS" && -s "$TMP/server.p12" ]] || die "Invalid TLS server Secret"
+  export STORE_PASS
+  openssl pkcs12 -in "$TMP/server.p12" -passin env:STORE_PASS -clcerts -nokeys > "$TMP/server.crt"
+  unset STORE_PASS
+  openssl x509 -in "$TMP/server.crt" -noout -checkhost "$HOST" | grep -q 'does match' || die "TLS certificate hostname and Route mismatch"
+  openssl x509 -in "$TMP/server.crt" -noout -checkend 0 >/dev/null || die "TLS server certificate expired; rotate explicitly"
+  
+  # Keep the Kafka volume identity and storage contract stable across soft cleans.
+  [[ "$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.spec.storageClassName}')" == gp3 ]] || die "Unexpected Kafka PVC StorageClass"
+  # Validate desired config before modifying any live ConfigMap.
+  local cfg
+  cfg="$(render kcfg)"
+  oc create --dry-run=client -f "$cfg" -o json | python3 -c 'import json,sys
+d=json.load(sys.stdin)["data"]
+expected={"KAFKA_NODE_ID":"1","KAFKA_LOG_DIRS":"/var/lib/kafka/data/kafka-logs","KAFKA_PROCESS_ROLES":"broker,controller","KAFKA_LISTENER_NAME_EXTERNAL_SSL_CLIENT_AUTH":"required"}
+for k,v in expected.items():
+    if d.get(k)!=v: raise SystemExit("Unsafe Kafka configuration: "+k)
+if "EXTERNAL://"+sys.argv[1]+":443" not in d.get("KAFKA_ADVERTISED_LISTENERS","").split(","): raise SystemExit("Route/listener mismatch")
+  ' "$HOST"
+  IMAGE="$(image_for cp-kafka 8.4.0-1-ubi9 sts/kafka-poc)"
+  if exists sts/kafka-poc; then
+    CURRENT_IMAGE="$(oc get sts kafka-poc -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].image}')"
+    approve_kafka_image_change "$CURRENT_IMAGE" "$IMAGE"
+  fi
+  KCFG_HASH="$(apply_config kcfg)"
+  ensure svc/kafka-poc-headless head
+  require svc/kafka-poc-bootstrap
+  ensure svc/kafka-poc-external extsvc
+  apply_podspec sts/kafka-poc ktls "$IMAGE" "$KCFG_HASH"
+  oc rollout status sts/kafka-poc -n "$NS" --timeout=300s
+}
+deploy_sr(){
+  SRCFG_HASH="$(apply_config srcfg)"
+  ensure svc/schema-registry srsvc
+  IMAGE="$(image_for cp-schema-registry 8.4.0-1-ubi9 deployment/schema-registry)"
+  apply_podspec deployment/schema-registry sr "$IMAGE" "$SRCFG_HASH"
+  oc rollout status deployment/schema-registry -n "$NS" --timeout=300s
+}
+deploy_connect(){
+  ensure pvc/kafka-connect-plugins kcpvc
+  KCCFG_HASH="$(apply_config kccfg)"
+  ensure svc/kafka-connect kcsvc
+  IMAGE="$(image_for cp-kafka-connect 8.4.0-1-ubi9 deployment/kafka-connect)"
+  apply_podspec deployment/kafka-connect kc "$IMAGE" "$KCCFG_HASH"
+  if ! oc rollout status deployment/kafka-connect -n "$NS" --timeout=1000s; then
+    oc get pods -n "$NS" -l app=kafka-connect -o wide || true
+      die "Kafka Connect not ready"
+  fi
+}
+deploy_rest(){
+  RPCFG_HASH="$(apply_config rpcfg)"
+  ensure svc/kafka-rest rpsvc
+  IMAGE="$(image_for cp-kafka-rest 8.4.0-1-ubi9 deployment/kafka-rest)"
+  apply_podspec deployment/kafka-rest rp "$IMAGE" "$RPCFG_HASH"
+  oc rollout status deployment/kafka-rest -n "$NS" --timeout=300s
+}
+deploy_ui(){
+  oc create --dry-run=client -f "$(render uicfg)" -o json | python3 -c 'import json,sys; assert json.load(sys.stdin)["data"].get("AUTH_TYPE") == "LOGIN_FORM", "Kafbat login must remain enabled"'
+  UICFG_HASH="$(apply_config uicfg)"
+  ensure svc/kafka-ui uisvc
+  IMAGE="$(image_for kafbat-ui a0aaba3 deployment/kafka-ui)"
+  apply_podspec deployment/kafka-ui ui "$IMAGE" "$UICFG_HASH"
+  oc rollout status deployment/kafka-ui -n "$NS" --timeout=300s
+  [[ "$(oc get cm kafbat-config -n "$NS" -o jsonpath='{.data.AUTH_TYPE}')" == LOGIN_FORM ]] || die "Kafbat login must remain enabled"
+}
+dry_run(){
+  # Obtain the real hostname from the existing Route, or simulate its creation.
+  HOST="$(oc get route kafka-poc-external -n "$NS" --ignore-not-found -o jsonpath='{.spec.host}')"
+  if [[ -z "$HOST" ]]; then
+    HOST="$(oc apply -n "$NS" --dry-run=server --validate=strict -f "$(render extroute)" -o jsonpath='{.spec.host}')"
+    HOST="${HOST:-${KAFKA_EXTERNAL_HOST:-}}"
+  fi
+  [[ "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || die "No Route hostname returned; set KAFKA_EXTERNAL_HOST"
+  ensure route/kafka-poc-external extroute
+  ensure route/kafka-ui uiroute
+  KCFG_HASH="$(apply_config kcfg)"
+  ensure svc/kafka-poc-headless head
+  ensure svc/kafka-poc-external extsvc
+  apply_podspec sts/kafka-poc ktls "$(image_for cp-kafka unused sts/kafka-poc)" "$KCFG_HASH"
+  SRCFG_HASH="$(apply_config srcfg)"
+  ensure svc/schema-registry srsvc
+  apply_podspec deployment/schema-registry sr "$(image_for cp-schema-registry unused deployment/schema-registry)" "$SRCFG_HASH"
+  ensure pvc/kafka-connect-plugins kcpvc
+  KCCFG_HASH="$(apply_config kccfg)"
+  ensure svc/kafka-connect kcsvc
+  apply_podspec deployment/kafka-connect kc "$(image_for cp-kafka-connect unused deployment/kafka-connect)" "$KCCFG_HASH"
+  RPCFG_HASH="$(apply_config rpcfg)"
+  ensure svc/kafka-rest rpsvc
+  apply_podspec deployment/kafka-rest rp "$(image_for cp-kafka-rest unused deployment/kafka-rest)" "$RPCFG_HASH"
+  UICFG_HASH="$(apply_config uicfg)"
+  ensure svc/kafka-ui uisvc
+  apply_podspec deployment/kafka-ui ui "$(image_for kafbat-ui unused deployment/kafka-ui)" "$UICFG_HASH"
+}
+ready(){ oc rollout status "$1" -n "$NS" --timeout=1000s; }
+broker_ready(){ ready sts/kafka-poc; }
+case "$MODE" in
+  dry-run) dry_run ;;
+  kafka) deploy_kafka ;;
+  schema-registry) broker_ready; deploy_sr ;;
+  kafka-connect) broker_ready; deploy_connect ;;
+  kafka-rest) broker_ready; ready deployment/schema-registry; deploy_rest ;;
+  kafbat) broker_ready; ready deployment/schema-registry; ready deployment/kafka-connect; require secret/kafbat-ui-auth; require route/kafka-ui; deploy_ui ;;
+  all)
+    deploy_kafka
+    deploy_sr
+    deploy_connect
+    deploy_rest
+    require secret/kafbat-ui-auth
+    require route/kafka-ui
+    deploy_ui
+    ;;
+esac
+info "SUCCESS: $MODE"

@@ -44,3 +44,5 @@ bash install-2026-11-26/export-jks.sh
 Les exports contiennent des clés privées, notamment `client.key` non chiffrée, et doivent rester protégés. Les certificats auto-signés du POC doivent être remplacés par une PKI gérée avant usage de production.
 
 La validation de bout en bout de la nouvelle organisation `init/install` reste à réaliser sur le cluster.
+
+Le Cluster ID est généré uniquement par init.sh sur une installation neuve. Pour une restauration, reprendre l'identifiant original du volume ou du Secret sauvegardé; aucun manifest contenant un ID fixe n'est livré.
