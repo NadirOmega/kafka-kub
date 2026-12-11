@@ -49,7 +49,7 @@ bash install-2026-11-26/install.sh
 
 | Composant | ConfigMap | Manifest workload |
 |---|---|---|
-| Kafka | `poc/00-configmap.yaml` (`kafka-config`) | `poc/03-statefulset.yaml` |
+| Kafka | `kafka-broker/00-configmap.yaml` (`kafka-config`) | `kafka-broker/03-statefulset.yaml` |
 | Kafka Connect | `kafka-connect/00-configmap.yaml` | `kafka-connect/02-deployment.yaml` |
 | Schema Registry | `schema-registry/00-configmap.yaml` | `schema-registry/02-deployment.yaml` |
 | Kafka REST Proxy | `kafka-rest/00-configmap.yaml` | `kafka-rest/02-deployment.yaml` |
@@ -73,7 +73,7 @@ Vérifier préalablement que le tag `1.0` n'existe pas déjà. Les anciens helpe
 
 OpenShift `oc` (droits namespace), `gp3` et images Confluent UBI `8.4.0-1-ubi9` + Kafbat `a0aaba3` disponibles dans le registre ; outils `openssl`, `python3`, `base64`, `sed`, `sha256sum`, `keytool` (pour JKS). Kafka mono-broker/controller, listener interne PLAINTEXT, listener externe TLS/mTLS sur Route passthrough/SNI 443, Kafbat HTTPS via Route edge. **Ce refactoring n'a pas encore été exécuté de bout en bout sur ton cluster.**
 
-Voir [install-2026-11-26/README.md](install-2026-11-26/README.md) et [kafka-external/README.md](kafka-external/README.md).
+Voir [install-2026-11-26/README.md](install-2026-11-26/README.md) et [kafka-broker/README.md](kafka-broker/README.md).
 
 ## Garde-fous images et TLS (audit du 2 décembre 2026)
 

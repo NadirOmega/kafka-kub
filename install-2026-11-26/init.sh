@@ -27,7 +27,7 @@ ensure(){
   local resource="$1" id="$2"
   case "$id" in
     uiroute) route_apply "kafka-ui/public/01-route.yaml" "$resource" ;;
-    extroute) route_apply "kafka-external/02-route.yaml" "$resource" ;;
+    extroute) route_apply "kafka-broker/external-route.yaml" "$resource" ;;
     *) die "Init can only create Routes, got: $id" ;;
   esac
 }

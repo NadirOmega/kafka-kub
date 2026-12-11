@@ -18,7 +18,7 @@ Get the hostname from an authenticated OpenShift terminal:
 oc get route kafka-poc-external -n midlleware -o jsonpath='{.spec.host}{"\n"}'
 ```
 
-Copy only ca.crt, client.crt and client.key from kafka-external/generated/ to certificates/ using an approved secure transfer. The existing prepare.sh generates all three in PEM already; no conversion needed. Do not copy ca.key, server.key, server.p12 or Secret manifests. Never commit credentials or the real endpoint. Check certificate expiration; the POC certificates were issued for 30 days.
+Copy only ca.crt, client.crt and client.key from kafka-broker/generated/ to certificates/ using an approved secure transfer. Use the existing TLS client credentials; do not generate a new CA. Do not copy ca.key, server.key, server.p12 or Secret manifests. Never commit credentials or the real endpoint. Check certificate expiration; the POC certificates were issued for 30 days.
 
 ## Run in order
 

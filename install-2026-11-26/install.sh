@@ -23,13 +23,13 @@ render(){
   local id="$1"
   local source_file file
   case "$id" in
-    head|boot) source_file="$ROOT/poc/01-services.yaml" ;;
-    kcfg) source_file="$ROOT/poc/00-configmap.yaml" ;;
+    head|boot) source_file="$ROOT/kafka-broker/01-services.yaml" ;;
+    kcfg) source_file="$ROOT/kafka-broker/00-configmap.yaml" ;;
     srcfg) source_file="$ROOT/schema-registry/00-configmap.yaml" ;;
     kccfg) source_file="$ROOT/kafka-connect/00-configmap.yaml" ;;
     rpcfg) source_file="$ROOT/kafka-rest/00-configmap.yaml" ;;
     uicfg) source_file="$ROOT/kafka-ui/00-configmap.yaml" ;;
-    kbase) source_file="$ROOT/poc/03-statefulset.yaml" ;;
+    kbase) source_file="$ROOT/kafka-broker/03-statefulset.yaml" ;;
     srsvc) source_file="$ROOT/schema-registry/01-service.yaml" ;;
     sr) source_file="$ROOT/schema-registry/02-deployment.yaml" ;;
     kcpvc) source_file="$ROOT/kafka-connect/01-pvc-plugins.yaml" ;;
@@ -40,9 +40,9 @@ render(){
     uisvc) source_file="$ROOT/kafka-ui/01-service.yaml" ;;
     ui) source_file="$ROOT/kafka-ui/02-deployment.yaml" ;;
     uiroute) source_file="$ROOT/kafka-ui/public/01-route.yaml" ;;
-    extsvc) source_file="$ROOT/kafka-external/01-service.yaml" ;;
-    extroute) source_file="$ROOT/kafka-external/02-route.yaml" ;;
-    ktls) source_file="$ROOT/poc/03-statefulset.yaml" ;;
+    extsvc) source_file="$ROOT/kafka-broker/external-service.yaml" ;;
+    extroute) source_file="$ROOT/kafka-broker/external-route.yaml" ;;
+    ktls) source_file="$ROOT/kafka-broker/03-statefulset.yaml" ;;
     *) die "Unknown manifest id: $id" ;;
   esac
   [[ -s "$source_file" ]] || die "Missing repository manifest: $source_file"

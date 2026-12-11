@@ -21,7 +21,7 @@ bash install-2026-11-26/install.sh
 
 La création des ConfigMaps se fait **pendant install**, une par composant :
 
-- `poc/00-configmap.yaml` : Kafka broker/controller ;
+- `kafka-broker/00-configmap.yaml` : Kafka broker/controller ;
 - `kafka-connect/00-configmap.yaml` : Kafka Connect ;
 - `schema-registry/00-configmap.yaml` : Schema Registry ;
 - `kafka-rest/00-configmap.yaml` : REST Proxy ;
@@ -45,7 +45,7 @@ Le script calcule un hash du fichier de ConfigMap rendu et l'inscrit dans le tem
 
 ## Installation et PVC
 
-Le StatefulSet `poc/03-statefulset.yaml` référence toujours `volumeClaimTemplates.metadata.name=kafka-data` ; Kubernetes monte le PVC nommé `kafka-data-kafka-poc-0`. La politique de rétention est explicite :
+Le StatefulSet `kafka-broker/03-statefulset.yaml` référence toujours `volumeClaimTemplates.metadata.name=kafka-data` ; Kubernetes monte le PVC nommé `kafka-data-kafka-poc-0`. La politique de rétention est explicite :
 
 ```yaml
 persistentVolumeClaimRetentionPolicy:

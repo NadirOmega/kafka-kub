@@ -2,7 +2,7 @@
 kafka-jks-*/
 **/kafka-jks-*/
 install-2026-11-26/generated/
-kafka-external/generated/
+kafka-broker/generated/
 **/client-keystore.jks
 **/truststore.jks
 **/client.p12
@@ -13,3 +13,8 @@ kafka-external/generated/
 **/client.properties
 **/*.key
 **/client.crt
+
+# Protect local credentials in pre-migration working copies as well.
+kafka-external/generated/
+kafka-external/generated-backup*/
+kafka-external/generated-incomplete-*/

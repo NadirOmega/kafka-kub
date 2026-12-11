@@ -66,7 +66,7 @@ Alternative : `bash bootstrap/install-all.sh` (étapes 00 à 60 uniquement, **pa
 
 Accès Kafbat depuis Dev Spaces : preview/port-forward local, ou Route HTTPS `kafka-ui/public/01-route.yaml` **après vérification du login**. Cette Route est intentionnellement non créée par l'installateur.
 
-L'ancien `poc/02-cluster-id-secret.yaml` contient l'ID du POC historique, **NE PAS l'appliquer sur une nouvelle installation**. Le bootstrap crée son propre Secret et n'applique que les Services + le StatefulSet Kafka.
+L'ancien `kafka-broker/02-cluster-id-secret.yaml` contient l'ID du POC historique, **NE PAS l'appliquer sur une nouvelle installation**. Le bootstrap crée son propre Secret et n'applique que les Services + le StatefulSet Kafka.
 
 ## 6. Tests / maintenance de l'instance actuelle
 
@@ -80,7 +80,7 @@ TEST_EXTERNAL=1 bash bootstrap/90-tests.sh    # si les certificats locaux existe
 
 Les tests créent des topics/subjects dédiés (à nettoyer ultérieurement) mais ne suppriment jamais les données existantes. Le test TLS crée un Job client indépendant avec un Secret temporaire ; il ne copie plus de clés dans le broker.
 
-Pour actualiser seulement le StatefulSet TLS en conservant le certificat existant et son hostname : `bash kafka-external/render.sh` ; ne pas relancer `prepare.sh` sans plan explicite de rotation TLS.
+Pour actualiser le broker en conservant le certificat existant, utiliser le job `deploy-kafka` ou le script `install-2026-11-26/install.sh` pour une installation globale. Ne pas régénérer les certificats sans plan de rotation.
 
 Pour retirer vite l'entrée externe Kafka : `oc delete route kafka-poc-external -n midlleware`. Pour retirer l'accès externe UI : `oc delete route kafka-ui -n midlleware`.
 
@@ -90,7 +90,7 @@ Pour retirer vite l'entrée externe Kafka : `oc delete route kafka-poc-external 
 - **Disponibilité** : 1 broker/controller, pas de quorum HA ; planifier une nouvelle architecture 3 controllers dédiés + 3 brokers, idéalement nouvelle instance plutôt que migration improvisée du PVC.
 - **Stockage** : `gp3` (EBS CSI) existant, RWO lié à une AZ ; évaluer performance et reprise.
 - **Métier** : installer de vrais plugins Kafka Connect et valider une Source/Sink ; Producer Java en pause en attendant Nexus/Artifactory ; ksqlDB optionnel.
-- **Industrialisation** : remplacer ensuite les doubles manifests `poc/` et `kafka-external/` par des overlays Kustomize, CI GitLab, gestion PKI et secrets externes. Ce dépôt n'est **pas** une distribution de production validée.
+- **Industrialisation** : poursuivre la qualification CI GitLab, la gestion PKI et les secrets externes. Ce dépôt n'est **pas** une distribution de production validée.
 
 ## Sources techniques
 

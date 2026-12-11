@@ -6,13 +6,13 @@ Kafka utilise deux listeners réseau :
 
 ## Sources YAML versionnées
 
-- `kafka-external/01-service.yaml` : Service `kafka-poc-external` sur 9094.
-- `kafka-external/02-route.yaml` : Route passthrough, hostname attribué par OpenShift.
-- `poc/00-configmap.yaml` : listeners Kafka, `advertised.listeners`, SSL et configuration KRaft.
-- `poc/03-statefulset.yaml` : unique StatefulSet Kafka, volumes, Secrets, probes, ressources et mTLS.
+- `kafka-broker/external-service.yaml` : Service `kafka-poc-external` sur 9094.
+- `kafka-broker/external-route.yaml` : Route passthrough, hostname attribué par OpenShift.
+- `kafka-broker/00-configmap.yaml` : listeners Kafka, `advertised.listeners`, SSL et configuration KRaft.
+- `kafka-broker/03-statefulset.yaml` : unique StatefulSet Kafka, volumes, Secrets, probes, ressources et mTLS.
 - `install-2026-11-26/init.sh` : crée les Routes et les Secrets TLS (CA, serveur PKCS12, client PKCS12).
 - `install-2026-11-26/install.sh` : applique la ConfigMap et le StatefulSet en conservant le PVC.
-- `kafka-external/smoke-test.sh` : test Kafka natif producteur/consommateur, sans remplacer la configuration du cluster.
+- `kafka-broker/external-smoke-test.sh` : test Kafka natif producteur/consommateur, sans remplacer la configuration du cluster.
 
 Les anciens `prepare.sh`, `render.sh`, `create-tls-secret.sh` et les StatefulSets TLS dupliqués ont été retirés. Ils restent consultables sur la branche `release-1.0-snapshot`.
 
@@ -30,7 +30,7 @@ Le hostname est extrait de la Route et injecté dans la ConfigMap rendue avant l
 ## Test de connectivité
 
 ```bash
-bash kafka-external/smoke-test.sh
+bash kafka-broker/external-smoke-test.sh
 ```
 
 Le test utilise les éléments TLS existants et publie puis consomme un message via le listener Kafka externe. Il teste le chemin depuis l'environnement où le Job s'exécute ; **cela ne prouve pas l'accessibilité depuis ton poste Windows ou Internet**. Tester également DNS, TCP 443, SNI et autorisations réseau depuis les clients réels.
