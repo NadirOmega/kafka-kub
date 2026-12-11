@@ -33,3 +33,27 @@ deploy-kafka:
   needs: [dry-run]
   variables:
     COMPONENT: kafka
+deploy-schema-registry:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: schema-registry
+deploy-kafka-connect:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: kafka-connect
+deploy-kafka-rest:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: kafka-rest
+deploy-kafbat:
+  stage: deploy
+  extends: .openshift-deploy
+  needs: [dry-run]
+  variables:
+    COMPONENT: kafbat
