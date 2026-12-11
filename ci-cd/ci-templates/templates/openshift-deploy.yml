@@ -1,4 +1,5 @@
 .openshift-deploy:
+  stage: deploy
   tags: [openshift-test]
   image: $OPENSHIFT_CI_IMAGE
   when: manual
@@ -12,4 +13,11 @@
       trap 'rm -f "$KUBECONFIG"' EXIT
       oc login "$OPENSHIFT_API" --token="$OPENSHIFT_TOKEN" --certificate-authority="$OPENSHIFT_CA" -n "$OPENSHIFT_NAMESPACE"
       test "$(oc project -q)" = "$OPENSHIFT_NAMESPACE"
-      bash "$DEPLOY_SCRIPT" "${COMPONENT:-}"
+      : "${CI_TEMPLATE_PROJECT_ID:?}" "${CI_TEMPLATE_REF:?}"
+      engine="$(mktemp)"
+      trap 'rm -f "$KUBECONFIG" "$engine"' EXIT
+      curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_TEMPLATE_PROJECT_ID/repository/files/scripts%2Fdeploy.sh/raw?ref=$CI_TEMPLATE_REF" -o "$engine"
+      if [ -n "${PRE_DEPLOY_SCRIPT:-}" ]; then bash "$PRE_DEPLOY_SCRIPT"; fi
+      for resource in ${REQUIRED_READY_WORKLOADS:-}; do oc rollout status "$resource" -n "$OPENSHIFT_NAMESPACE" --timeout=1000s; done
+      if [ -n "${RENDER_ENV_SCRIPT:-}" ]; then export MANIFEST_EXTERNAL_HOST="$(bash "$RENDER_ENV_SCRIPT")"; fi
+      bash "$engine" deploy "$MANIFEST_DIR"

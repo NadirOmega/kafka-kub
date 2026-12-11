@@ -90,4 +90,4 @@ fi
 
 echo "FORCE_CLEAN_OK: Kafka POC resources, Routes, credentials and data removed from $NS"
 echo "The namespace and existing registry images were not touched."
-echo "Reinitialize: bash install-2026-11-26/init.sh; then bash install-2026-11-26/install.sh"
+echo "Reinitialize: bash scripts/init.sh; then run the GitLab deploy jobs"

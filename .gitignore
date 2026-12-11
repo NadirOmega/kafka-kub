@@ -18,3 +18,5 @@ kafka-broker/generated/
 kafka-external/generated/
 kafka-external/generated-backup*/
 kafka-external/generated-incomplete-*/
+
+scripts/generated/

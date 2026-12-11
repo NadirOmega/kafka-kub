@@ -1,4 +1,5 @@
 .openshift-dry-run:
+  stage: dry-run
   tags: [openshift-test]
   image: $OPENSHIFT_CI_IMAGE
   script:
@@ -9,4 +10,12 @@
       trap 'rm -f "$KUBECONFIG"' EXIT
       oc login "$OPENSHIFT_API" --token="$OPENSHIFT_TOKEN" --certificate-authority="$OPENSHIFT_CA" -n "$OPENSHIFT_NAMESPACE"
       test "$(oc project -q)" = "$OPENSHIFT_NAMESPACE"
-      bash "$DRY_RUN_SCRIPT"
+      : "${CI_TEMPLATE_PROJECT_ID:?}" "${CI_TEMPLATE_REF:?}"
+      engine="$(mktemp)"
+      trap 'rm -f "$KUBECONFIG" "$engine"' EXIT
+      curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" "$CI_API_V4_URL/projects/$CI_TEMPLATE_PROJECT_ID/repository/files/scripts%2Fdeploy.sh/raw?ref=$CI_TEMPLATE_REF" -o "$engine"
+      export DEPLOY_MODE=dry-run
+      if [ -n "${RENDER_ENV_SCRIPT:-}" ]; then export MANIFEST_EXTERNAL_HOST="$(bash "$RENDER_ENV_SCRIPT")"; fi
+      for dir in $MANIFEST_DIRS; do
+        bash "$engine" dry-run "$dir"
+      done

@@ -61,4 +61,4 @@ DELETING="$(oc get pvc kafka-data-kafka-poc-0 -n "$NS" -o jsonpath='{.metadata.d
 }
 echo "SOFT_CLEAN_OK: workloads, Services and application ConfigMaps deleted."
 echo "Routes, Secrets, TLS certificates, KRaft Cluster ID and PVC/data preserved."
-echo "Reinstall (without init): bash install-2026-11-26/install.sh"
+echo "Reinstall (without init): run the GitLab deploy jobs"

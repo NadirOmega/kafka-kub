@@ -1,4 +1,4 @@
-# Template only: install-2026-11-26/install.sh injects the Route hostname, namespace and resolved image before oc apply.
+# Rendered by the shared deploy.sh engine.
 # POC: extra TLS listener is protected by required mTLS client certificates.
 apiVersion: apps/v1
 kind: StatefulSet

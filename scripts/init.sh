@@ -3,7 +3,7 @@
 # Does NOT create any application StatefulSet/Deployment/Service/ConfigMap.
 set -Eeuo pipefail
 umask 077
-for cmd in oc openssl python3 base64 cmp sed grep; do command -v "$cmd" >/dev/null || { echo "Missing command: $cmd" >&2; exit 1; }; done
+for cmd in oc openssl base64 cmp sed grep tr; do command -v "$cmd" >/dev/null || { echo "Missing command: $cmd" >&2; exit 1; }; done
 NS="$(oc project -q)"
 [[ "$NS" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || { echo "Select a valid OpenShift namespace" >&2; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,12 +26,16 @@ route_apply(){
 ensure(){
   local resource="$1" id="$2"
   case "$id" in
-    uiroute) route_apply "kafka-ui/public/01-route.yaml" "$resource" ;;
-    extroute) route_apply "kafka-broker/external-route.yaml" "$resource" ;;
+    uiroute) route_apply "kafka-ui/route.yaml" "$resource" ;;
+    extroute) route_apply "kafka-broker/route-external.yaml" "$resource" ;;
     *) die "Init can only create Routes, got: $id" ;;
   esac
 }
 info "Initialize permanent Kafka prerequisites in namespace $NS"
+# Validate the intended broker configuration before creating anything.
+for invariant in 'KAFKA_NODE_ID: "1"' 'KAFKA_PROCESS_ROLES: "broker,controller"' 'KAFKA_LOG_DIRS: "/var/lib/kafka/data/kafka-logs"' 'KAFKA_LISTENER_NAME_EXTERNAL_SSL_CLIENT_AUTH: "required"'; do
+  grep -Fxq "  $invariant" "$ROOT/kafka-broker/configmap.yaml" || die "Unsafe broker config: $invariant"
+done
 oc get storageclass gp3 >/dev/null || die "StorageClass gp3 missing"
 
 # Preflight BEFORE modifying any resource. Existing storage or workload means
@@ -46,7 +50,7 @@ if exists pvc/kafka-data-kafka-poc-0 && ! exists secret/kafka-poc-cluster-id; th
   die "Kafka PVC exists but Cluster ID Secret is missing. Restore the original ID."
 fi
 if ! exists secret/kafka-poc-cluster-id; then
-  ID="$(python3 -c 'import uuid,base64;print(base64.urlsafe_b64encode(uuid.uuid4().bytes).decode().rstrip("="))')"
+  ID="$(openssl rand -base64 16 | tr '+/' '-_' | tr -d '=\n')"
   oc create secret generic kafka-poc-cluster-id -n "$NS" --from-literal="CLUSTER_ID=$ID" >/dev/null
   unset ID
 fi
@@ -242,4 +246,4 @@ if ! exists secret/kafka-poc-ca-signing; then
   info "Existing server and client TLS Secrets are preserved; future certificate renewal requires CA recovery or explicit rotation."
 fi
 info "INIT_OK: persistent PVC, identities, TLS and Routes are ready"
-echo "Now run: bash install-2026-11-26/install.sh"
+echo "Kafka prerequisites ready for deployment"

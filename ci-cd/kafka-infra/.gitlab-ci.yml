@@ -1,4 +1,3 @@
-# Copy to root of Kafka infrastructure repository. Adapt include project and pin ref.
 include:
   - project: 'kafka/kafka-ci-templates'
     ref: main
@@ -8,51 +7,50 @@ include:
       - '/templates/openshift-deploy.yml'
 stages: [precheck, dry-run, deploy]
 variables:
+  CI_TEMPLATE_REF: main
   OPENSHIFT_REQUIRED_RESOURCES: 'configmaps services statefulsets.apps deployments.apps persistentvolumeclaims routes.route.openshift.io secrets'
   OPENSHIFT_ROLLOUT_RESOURCES: 'statefulsets.apps deployments.apps'
-  DRY_RUN_SCRIPT: ci/dry-run.sh
-  DEPLOY_SCRIPT: ci/deploy-component.sh
 precheck:
   stage: precheck
   extends: .openshift-precheck
   variables:
     OPENSHIFT_STORAGECLASS_CHECK: gp3
 dry-run:
-  stage: dry-run
   extends: .openshift-dry-run
-init-kafka:
-  stage: deploy
-  extends: .openshift-deploy
-  needs: [dry-run]
   variables:
-    COMPONENT: init
+    MANIFEST_DIRS: 'kafka-broker kafka-connect schema-registry kafka-rest kafka-ui'
+    RENDER_ENV_SCRIPT: scripts/render-env.sh
 deploy-kafka:
-  stage: deploy
   extends: .openshift-deploy
   needs: [dry-run]
   variables:
-    COMPONENT: kafka
+    MANIFEST_DIR: kafka-broker
+    PRE_DEPLOY_SCRIPT: scripts/init.sh
+    RENDER_ENV_SCRIPT: scripts/render-env.sh
+    PROTECT_IMAGE_CHANGE: "true"
 deploy-schema-registry:
-  stage: deploy
   extends: .openshift-deploy
   needs: [dry-run]
   variables:
-    COMPONENT: schema-registry
+    MANIFEST_DIR: schema-registry
+    REQUIRED_READY_WORKLOADS: statefulset/kafka-poc
 deploy-kafka-connect:
-  stage: deploy
   extends: .openshift-deploy
   needs: [dry-run]
   variables:
-    COMPONENT: kafka-connect
+    MANIFEST_DIR: kafka-connect
+    REQUIRED_READY_WORKLOADS: statefulset/kafka-poc
+    ROLLOUT_TIMEOUT: 1000s
 deploy-kafka-rest:
-  stage: deploy
   extends: .openshift-deploy
   needs: [dry-run]
   variables:
-    COMPONENT: kafka-rest
+    MANIFEST_DIR: kafka-rest
+    REQUIRED_READY_WORKLOADS: "statefulset/kafka-poc deployment/schema-registry"
 deploy-kafbat:
-  stage: deploy
   extends: .openshift-deploy
   needs: [dry-run]
   variables:
-    COMPONENT: kafbat
+    MANIFEST_DIR: kafka-ui
+    REQUIRED_READY_WORKLOADS: "statefulset/kafka-poc deployment/schema-registry deployment/kafka-connect"
+    PRE_DEPLOY_SCRIPT: scripts/check-kafbat.sh
